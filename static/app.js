@@ -764,10 +764,12 @@ function renderMappingReviewPage() {
     const opts = SECTION_OPTIONS.map(o => `<option value="${o.value}" ${current === o.value ? 'selected' : ''}>${o.label}</option>`).join('');
     const preview = seg.content ? seg.content.slice(0, 160).trim() + (seg.content.length > 160 ? '…' : '') : '';
     const aiTag = seg.sugerido ? `<span class="ai-suggestion-tag">sugestão: ${SECTION_LABELS[seg.sugerido] || seg.sugerido}</span>` : '';
+    const subsChips = (seg.subsecoes || []).length ? `
+        <div class="ref-subs">${seg.subsecoes.map(s => `<span class="ref-sub-chip">${escHtml([s.numeracao, s.titulo].filter(Boolean).join(' '))}</span>`).join('')}</div>` : '';
     return `
       <div class="segment-row">
         <div class="segment-header"><span class="segment-title">${escHtml(seg.heading || '(sem título)')}</span>${aiTag}</div>
-        <div class="segment-preview">${escHtml(preview)}</div>
+        <div class="segment-preview">${escHtml(preview)}</div>${subsChips}
         <select class="segment-select" data-seg="${i}"><option value="">— Não classificar —</option>${opts}</select>
       </div>`;
   }).join('');

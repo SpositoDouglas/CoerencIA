@@ -891,8 +891,33 @@ def analyze_document_with_docling(file_name: str, file_bytes: bytes, config: Ana
     return result
 
 
+def _group_numbered_subsections(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Agrupa segmentos com numeração composta ("3.1 Câncer") no segmento
+    principal anterior de mesmo número ("3 Referencial Teórico"), que recebe o
+    conteúdo agregado e a lista de subseções em "subsecoes"."""
+    grouped: list[dict[str, Any]] = []
+    for seg in segments:
+        sub = re.match(r"^(\d{1,2}(?:\.\d{1,2})+)[.)]?\s+(.+)$", seg.get("heading") or "")
+        parent = grouped[-1] if grouped else None
+        parent_num = re.match(r"^(\d{1,2})[.)]?\s+", parent.get("heading") or "") if parent else None
+        if sub and parent_num and sub.group(1).split(".")[0] == parent_num.group(1):
+            parent["content"] = _normalize_spaces(
+                " ".join(p for p in (parent.get("content", ""), seg.get("heading", ""), seg.get("content", "")) if p)
+            )
+            parent.setdefault("subsecoes", []).append(
+                {"numeracao": sub.group(1), "titulo": sub.group(2).strip()}
+            )
+        else:
+            grouped.append(seg)
+    return grouped
+
+
 def detect_document_segments(text: str) -> list[dict[str, Any]]:
-    """Split Markdown text into heading+content pairs for user review."""
+    """Split Markdown text into heading+content pairs for user review.
+
+    Subseções numeradas são agrupadas na seção principal correspondente — o
+    usuário classifica apenas a seção principal, e as subseções aparecem como
+    etiquetas informativas."""
     segments: list[dict[str, Any]] = []
     current_heading = ""
     current_lines: list[str] = []
@@ -917,7 +942,7 @@ def detect_document_segments(text: str) -> list[dict[str, Any]]:
             current_lines.append(line)
 
     _flush()
-    return segments
+    return _group_numbered_subsections(segments)
 
 
 def merge_confirmed_segments(
@@ -952,8 +977,11 @@ def propose_section_mapping_with_ai(
     )
     prompt = (
         "Você está analisando a estrutura de um TCC. Classifique cada trecho numerado "
-        "em exatamente uma das categorias: introducao, problema, objetivos, metodologia, "
-        "resultados, conclusao, ignorar.\n\n"
+        "em exatamente uma das categorias: introducao, problema, objetivos, referencial, "
+        "metodologia, resultados, conclusao, ignorar.\n\n"
+        "Classifique como 'referencial' o Referencial Teórico e equivalentes: "
+        "Fundamentação Teórica, Revisão de Literatura, Revisão Bibliográfica, Estado da Arte, "
+        "Trabalhos Relacionados, Background, Literature Review, Related Work.\n\n"
         "Classifique como 'ignorar' trechos que sejam Resumo, Abstract, Sumário, "
         "Palavras-chave/Keywords, Referências (ou Referências Bibliográficas/Bibliografia), "
         "Agradecimentos, Dedicatória, Epígrafe, Anexos ou Apêndices — esses trechos não "
@@ -974,7 +1002,7 @@ def propose_section_mapping_with_ai(
             mapping = data.get("mapeamento", {})
             for i, seg in enumerate(segments):
                 candidate = mapping.get(str(i))
-                if candidate and candidate in (*SECTIONS_ORDER, "ignorar"):
+                if candidate and candidate in (*MAPPABLE_SECTIONS, "ignorar"):
                     seg["sugerido"] = candidate
     except Exception:
         pass
