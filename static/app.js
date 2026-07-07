@@ -60,7 +60,7 @@ function freshManual() {
     introErro: null,
     introLoading: false,
     secoes: { problema: '', objetivos: '', metodologia: '', resultados: '', conclusao: '' },
-    referencial: { titulo: '', subsecoes: [] },
+    referencial: { titulo: '', texto: '', subsecoes: [] },
     preencherReferencial: false,
     outras: [],
     current: null,   // { tipo: 'problema'|...|'outra', outraIdx }
@@ -257,7 +257,7 @@ function renderManualIntro() {
           <button class="btn btn-ghost" id="btn-manual-back-metadata">← Voltar</button>
           <button class="btn btn-primary" id="btn-manual-analyze-intro" ${canAnalyze ? '' : 'disabled'}>Analisar Introdução →</button>
         </div>
-        ${!canAnalyze ? '<div class="char-count" style="text-align:left;margin-top:.5rem">Informe ao menos algumas frases para a análise.</div>' : ''}
+        <div class="char-count" id="m-intro-hint" style="text-align:left;margin-top:.5rem;${canAnalyze ? 'display:none' : ''}">Informe ao menos algumas frases para a análise.</div>
       </div>
     </div>`;
 }
@@ -356,7 +356,7 @@ function renderManualAskReferencial() {
         <div class="ai-choice-grid">
           <button class="ai-choice-card" id="btn-ref-yes">
             <div class="ai-choice-title">Sim, preencher Referencial Teórico</div>
-            <div class="ai-choice-desc">Abre uma etapa para informar o título original usado e uma ou mais subseções.</div>
+            <div class="ai-choice-desc">Cole o texto integral da seção; as subseções são identificadas automaticamente.</div>
           </button>
           <button class="ai-choice-card" id="btn-ref-no">
             <div class="ai-choice-title">Não, continuar para outra seção</div>
@@ -375,26 +375,6 @@ function renderManualAskReferencial() {
 
 function renderManualReferencial() {
   const m = state.manual;
-  const subs = m.referencial.subsecoes;
-
-  const subRows = subs.map((s, i) => `
-    <div class="subsec-card">
-      <div class="subsec-head">
-        <span class="subsec-index">Subseção ${i + 1}</span>
-        <div class="subsec-actions">
-          <button class="mini-btn" data-sub-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir">↑</button>
-          <button class="mini-btn" data-sub-down="${i}" ${i === subs.length - 1 ? 'disabled' : ''} title="Descer">↓</button>
-          <button class="mini-btn-danger" data-sub-remove="${i}" title="Remover">remover</button>
-        </div>
-      </div>
-      <div class="subsec-fields">
-        <input type="text" class="meta-input subsec-num" data-sub-num="${i}" value="${escHtml(s.numeracao || '')}" placeholder="Nº (ex.: 2.1)">
-        <input type="text" class="meta-input subsec-titulo" data-sub-titulo="${i}" value="${escHtml(s.titulo || '')}" placeholder="Título original da subseção">
-      </div>
-      <textarea class="section-textarea subsec-conteudo" data-sub-conteudo="${i}" rows="4"
-        placeholder="Conteúdo desta subseção…">${escHtml(s.conteudo || '')}</textarea>
-    </div>`).join('');
-
   return `
     <div class="container">
       ${renderHeader()}
@@ -403,16 +383,17 @@ function renderManualReferencial() {
         <div class="step-title">Preenchimento do Referencial Teórico</div>
         <div class="step-desc">
           A categoria interna é sempre "Referencial Teórico", mas o título original é preservado para apresentação.
-          Você pode preencher como uma seção única ou dividir em várias subseções (ex.: "2.1 Inteligência Artificial no Ensino").
+          Cole o texto integral da seção, incluindo os títulos das subseções (ex.: "2.1 Inteligência Artificial no Ensino") —
+          elas são identificadas automaticamente.
         </div>
         <label class="meta-field">
           <span class="meta-field-label">Título original utilizado no documento</span>
           <input type="text" id="m-ref-titulo" class="meta-input" value="${escHtml(m.referencial.titulo)}" placeholder="Ex.: Fundamentação Teórica">
         </label>
-
-        <div class="config-label" style="margin-top:1rem">Subseções</div>
-        <div class="subsec-list">${subRows || '<p style="color:var(--text-muted);font-size:.85rem">Nenhuma subseção. Adicione ao menos uma.</p>'}</div>
-        <button class="btn btn-ghost btn-sm" id="btn-add-subsec">+ Adicionar subseção</button>
+        <textarea id="m-ref-texto" class="section-textarea" rows="14"
+          placeholder="Cole aqui o texto completo do Referencial Teórico, com os títulos das subseções...">${escHtml(m.referencial.texto)}</textarea>
+        <div class="char-count"><span id="m-ref-cnt">${m.referencial.texto.length}</span> caracteres</div>
+        <div id="m-ref-preview">${renderRefSubsPreview(m.referencial.subsecoes)}</div>
 
         <div class="nav-row">
           <button class="btn btn-ghost" id="btn-manual-back-ask-ref">← Voltar</button>
@@ -420,6 +401,45 @@ function renderManualReferencial() {
         </div>
       </div>
     </div>`;
+}
+
+function renderRefSubsPreview(subs) {
+  const named = (subs || []).filter(s => (s.titulo || '').trim());
+  if (!named.length) {
+    return (subs || []).some(s => (s.conteudo || '').trim())
+      ? '<div class="meta-note">Nenhuma subseção identificada — o texto será tratado como seção única.</div>'
+      : '';
+  }
+  return `
+    <div class="config-label" style="margin-top:1rem">Subseções identificadas automaticamente</div>
+    <div class="ref-subs">${named.map(s => `<span class="ref-sub-chip">${escHtml([s.numeracao, s.titulo].filter(Boolean).join(' '))}</span>`).join('')}</div>`;
+}
+
+// Detecta títulos de subseção em texto colado: linhas numeradas curtas sem
+// pontuação final ("2.1 Título") ou linhas curtas em caixa alta.
+function parseRefSubsections(text) {
+  const subs = [];
+  let cur = null;
+  const push = () => {
+    if (cur && ((cur.titulo || '').trim() || cur.conteudo.trim())) {
+      cur.conteudo = cur.conteudo.trim();
+      subs.push(cur);
+    }
+  };
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const shortLine = line.length <= 90 && !/[.!?;:,]$/.test(line);
+    const num = shortLine && line.match(/^(\d{1,2}(?:\.\d{1,2})*)[.)]?\s+(.+)$/);
+    const isCaps = shortLine && line === line.toLocaleUpperCase('pt-BR') && /[A-ZÀ-Ü]{3,}/.test(line);
+    const numOk = num && /^[A-ZÀ-Ü0-9]/.test(num[2]) && num[2].trim().split(/\s+/).length <= 12;
+    if (numOk) { push(); cur = { numeracao: num[1], titulo: num[2].trim(), conteudo: '' }; continue; }
+    if (isCaps) { push(); cur = { numeracao: '', titulo: line, conteudo: '' }; continue; }
+    if (!cur) cur = { numeracao: '', titulo: '', conteudo: '' };
+    cur.conteudo += (cur.conteudo ? '\n' : '') + line;
+  }
+  push();
+  return subs;
 }
 
 // ── Manual: pick next section ─────────────────────────────────────────────────
@@ -903,6 +923,12 @@ function renderResultsPage() {
     <div class="section-heading">Interpretação Qualitativa (Gemini)</div>
     <div class="gemini-report">${mdToHtml(r.gemini_report)}</div>` : '';
 
+  const geminiErrHtml = r.gemini_erro ? `
+    <div class="warning">
+      <strong>A análise qualitativa com IA falhou e foi ignorada.</strong> Os resultados abaixo contêm a análise
+      SBERT completa, como na opção "apenas SBERT".<br><small>Erro retornado: ${escHtml(r.gemini_erro)}</small>
+    </div>` : '';
+
   return `
     <div class="container">
       ${renderHeader()}
@@ -919,6 +945,7 @@ function renderResultsPage() {
       ${referencialHtml}
       ${outrasHtml}
       ${docInfoHtml}
+      ${geminiErrHtml}
       ${warningsHtml}
 
       <div class="card">
@@ -989,6 +1016,11 @@ function attachManualHandlers() {
       m.introducao = introInput.value;
       const c = document.getElementById('m-intro-cnt');
       if (c) c.textContent = introInput.value.length;
+      const ok = introInput.value.trim().length >= 40;
+      const btn = document.getElementById('btn-manual-analyze-intro');
+      if (btn) btn.disabled = !ok;
+      const hint = document.getElementById('m-intro-hint');
+      if (hint) hint.style.display = ok ? 'none' : '';
     });
     introInput.focus({ preventScroll: true });
   }
@@ -1017,30 +1049,31 @@ function attachManualHandlers() {
   on('btn-manual-after-intro', () => { m.phase = 'ask-referencial'; render(); });
 
   // ask referencial
-  on('btn-ref-yes', () => {
-    m.preencherReferencial = true;
-    if (m.referencial.subsecoes.length === 0) m.referencial.subsecoes.push({ numeracao: '', titulo: '', conteudo: '' });
-    m.phase = 'referencial'; render();
-  });
+  on('btn-ref-yes', () => { m.preencherReferencial = true; m.phase = 'referencial'; render(); });
   on('btn-ref-no', () => { m.preencherReferencial = m.referencial.subsecoes.some(s => (s.conteudo || '').trim()); m.phase = 'pick-section'; render(); });
   on('btn-manual-back-elements', () => { m.phase = 'intro-elements'; render(); });
 
   // referencial editor
   bindInput('m-ref-titulo', v => m.referencial.titulo = v);
-  document.querySelectorAll('[data-sub-num]').forEach(el => el.addEventListener('input', () => { m.referencial.subsecoes[+el.dataset.subNum].numeracao = el.value; }));
-  document.querySelectorAll('[data-sub-titulo]').forEach(el => el.addEventListener('input', () => { m.referencial.subsecoes[+el.dataset.subTitulo].titulo = el.value; }));
-  document.querySelectorAll('[data-sub-conteudo]').forEach(el => el.addEventListener('input', () => { m.referencial.subsecoes[+el.dataset.subConteudo].conteudo = el.value; }));
-  document.querySelectorAll('[data-sub-remove]').forEach(b => b.addEventListener('click', () => { m.referencial.subsecoes.splice(+b.dataset.subRemove, 1); render(); }));
-  document.querySelectorAll('[data-sub-up]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.subUp; if (i > 0) { const s = m.referencial.subsecoes; [s[i - 1], s[i]] = [s[i], s[i - 1]]; render(); } }));
-  document.querySelectorAll('[data-sub-down]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.subDown; const s = m.referencial.subsecoes; if (i < s.length - 1) { [s[i + 1], s[i]] = [s[i], s[i + 1]]; render(); } }));
-  on('btn-add-subsec', () => { m.referencial.subsecoes.push({ numeracao: '', titulo: '', conteudo: '' }); render(); });
+  const refInput = document.getElementById('m-ref-texto');
+  if (refInput) {
+    refInput.addEventListener('input', () => {
+      m.referencial.texto = refInput.value;
+      m.referencial.subsecoes = parseRefSubsections(refInput.value);
+      const c = document.getElementById('m-ref-cnt');
+      if (c) c.textContent = refInput.value.length;
+      const p = document.getElementById('m-ref-preview');
+      if (p) p.innerHTML = renderRefSubsPreview(m.referencial.subsecoes);
+    });
+    refInput.focus({ preventScroll: true });
+  }
   on('btn-manual-back-ask-ref', () => { m.phase = 'ask-referencial'; render(); });
   on('btn-manual-ref-continue', () => { m.preencherReferencial = true; m.phase = 'pick-section'; render(); });
 
   // pick section
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
     const key = b.dataset.pick;
-    if (key === 'referencial') { m.preencherReferencial = true; if (m.referencial.subsecoes.length === 0) m.referencial.subsecoes.push({ numeracao: '', titulo: '', conteudo: '' }); m.phase = 'referencial'; render(); return; }
+    if (key === 'referencial') { m.preencherReferencial = true; m.phase = 'referencial'; render(); return; }
     if (key === 'outra') { m.outras.push({ titulo: '', conteudo: '' }); m.current = { tipo: 'outra', outraIdx: m.outras.length - 1 }; m.phase = 'section'; render(); return; }
     m.current = { tipo: key }; m.phase = 'section'; render();
   }));

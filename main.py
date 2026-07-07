@@ -34,6 +34,16 @@ STATIC_DIR = BASE_DIR / "static"
 app = FastAPI(title="CoerencIA")
 
 
+@app.middleware("http")
+async def static_no_cache(request, call_next):
+    """Força o navegador a revalidar o front (ETag) a cada carregamento,
+    dispensando o versionamento manual dos assets (?v=N)."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def _get_api_key() -> str | None:
     return os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
 
@@ -145,9 +155,7 @@ def analyze_with_gemini(req: AnalyzeRequest):
     )
     try:
         result, sections = _run_manual_analysis(req, config)
-        result["gemini_report"] = _call_gemini_report(
-            sections, result, req.rigor, api_key, req.additional_info
-        )
+        _attach_gemini_report(result, sections, req.rigor, api_key, req.additional_info)
         return result
     except HTTPException:
         raise
@@ -298,9 +306,7 @@ def analyze_mapped(req: AnalyzeMappedRequest):
         if req.use_gemini:
             api_key = _get_api_key()
             if api_key:
-                result["gemini_report"] = _call_gemini_report(
-                    sections, result, req.rigor, api_key, req.additional_info
-                )
+                _attach_gemini_report(result, sections, req.rigor, api_key, req.additional_info)
 
         return result
     except Exception as exc:
@@ -328,9 +334,7 @@ async def analyze_document_upload(
         if use_gemini:
             api_key = _get_api_key()
             if api_key:
-                result["gemini_report"] = _call_gemini_report(
-                    result["secoes_extraidas"], result, rigor, api_key, ""
-                )
+                _attach_gemini_report(result, result["secoes_extraidas"], rigor, api_key)
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -339,6 +343,23 @@ async def analyze_document_upload(
 
 
 # ── Gemini report helper ───────────────────────────────────────────────────────
+
+def _attach_gemini_report(
+    result: dict,
+    sections: dict[str, str],
+    rigor: str,
+    api_key: str,
+    additional_info: str = "",
+) -> None:
+    """Anexa o relatório Gemini sem derrubar a análise: se a API falhar, a
+    análise SBERT completa é preservada e o erro vai em result["gemini_erro"]."""
+    try:
+        result["gemini_report"] = _call_gemini_report(
+            sections, result, rigor, api_key, additional_info
+        )
+    except Exception as exc:
+        result["gemini_erro"] = str(exc)
+
 
 def _call_gemini_report(
     sections: dict[str, str],

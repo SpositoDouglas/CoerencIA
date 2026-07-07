@@ -15,7 +15,7 @@ O CoerencIA oferece dois modos de entrada, e a análise qualitativa por IA é op
 1. Informa os **metadados** (título e autores), que são opcionais e editáveis
 2. Preenche a **Introdução** (sempre a primeira seção acadêmica)
 3. O sistema **analisa a Introdução** e apresenta uma checklist editável dos elementos identificados (contextualização, problema, lacuna, justificativa, objetivos, proposta…), com trecho original, grau de confiança e opção de confirmar, rejeitar ou alterar a categoria. Um mesmo trecho pode receber mais de uma categoria, e o usuário pode adicionar elementos manualmente
-4. Pergunta explicitamente se **a próxima seção é o Referencial Teórico**. Em caso afirmativo, abre uma etapa dedicada onde o título original é preservado e o conteúdo pode ser dividido em subseções (numeração, título e texto), com controles para adicionar, editar, remover e reordenar
+4. Pergunta explicitamente se **a próxima seção é o Referencial Teórico**. Em caso afirmativo, abre uma etapa dedicada onde o título original é preservado e o usuário cola o texto integral da seção — as subseções (ex.: "2.1 Inteligência Artificial no Ensino") são identificadas automaticamente
 5. Permite escolher livremente a **próxima seção** (Problema, Objetivos, Metodologia, Resultados, Conclusão, Outra seção ou Finalizar), informando-as na ordem em que aparecem no documento
 6. Apresenta uma **revisão final** com metadados, Introdução, elementos confirmados, seções, Referencial Teórico, outras seções, origem de cada conteúdo e seções ausentes — que o usuário confirma antes da análise
 

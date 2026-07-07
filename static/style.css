@@ -1224,32 +1224,6 @@ body {
 
 .conf-manual { background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.28); color: var(--blue-light); }
 
-/* ── Referencial subsection editor ───────────────────── */
-.subsec-list { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.6rem 0; }
-
-.subsec-card {
-  background: rgba(5, 12, 24, 0.55);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 0.85rem 1rem;
-}
-.subsec-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.6rem;
-}
-.subsec-index { font-size: 0.8rem; font-weight: 700; color: var(--blue-light); }
-.subsec-actions { display: flex; gap: 0.35rem; }
-.subsec-fields { display: flex; gap: 0.6rem; margin-bottom: 0.6rem; }
-.subsec-num { max-width: 110px; }
-.subsec-conteudo { min-height: 90px; }
-
-@media (max-width: 520px) {
-  .subsec-fields { flex-direction: column; }
-  .subsec-num { max-width: none; }
-}
-
 /* ── Pick next section grid ──────────────────────────── */
 .pick-grid {
   display: grid;
