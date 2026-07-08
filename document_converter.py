@@ -8,11 +8,7 @@ SUPPORTED_EXTENSIONS = {".pdf", ".docx"}
 
 
 def convert_document_to_markdown(filename: str, file_bytes: bytes) -> str:
-    """Convert a PDF or DOCX to Markdown using Docling.
-
-    OCR is disabled — TCCs digitais não precisam de OCR e isso evita o
-    download dos modelos RapidOCR do modelscope.cn.
-    """
+    """Converte PDF/DOCX em Markdown via Docling (OCR desativado — evita download de modelos RapidOCR)."""
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption

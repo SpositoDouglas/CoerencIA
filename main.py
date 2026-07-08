@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -17,8 +17,6 @@ from coerencia_engine import (
     SECTION_LABELS,
     SECTIONS_ORDER,
     AnalysisConfig,
-    analyze_document_with_docling,
-    analyze_intro_checklist,
     analyze_intro_elements,
     analyze_sections,
     apply_intro_elements,
@@ -36,8 +34,7 @@ app = FastAPI(title="CoerencIA")
 
 @app.middleware("http")
 async def static_no_cache(request, call_next):
-    """Força o navegador a revalidar o front (ETag) a cada carregamento,
-    dispensando o versionamento manual dos assets (?v=N)."""
+    """Força o navegador a revalidar o front (ETag) a cada carregamento."""
     response = await call_next(request)
     if request.url.path == "/" or request.url.path.startswith("/static"):
         response.headers["Cache-Control"] = "no-cache"
@@ -104,13 +101,7 @@ def _build_referencial_text(subsecoes: list[dict[str, Any]]) -> str:
 
 
 def _run_manual_analysis(req: AnalyzeRequest, config: AnalysisConfig) -> tuple[dict, dict]:
-    """Build the manual-flow analysis result, reusing the shared engine logic.
-
-    Mirrors the automatic flow: a dedicated section has priority; confirmed
-    Introduction excerpts feed Problem/Objectives only when there is no dedicated
-    section; Referencial Teórico is context-only and never enters the IGC.
-    Returns (result, sections).
-    """
+    """Monta o resultado do fluxo manual reutilizando o motor compartilhado; retorna (result, sections)."""
     sections = {key: (req.sections.get(key, "") or "") for key in SECTIONS_ORDER}
     sections, origem = apply_intro_elements(sections, req.intro_elementos)
     referencial = _build_referencial_text(req.referencial_subsecoes)
@@ -163,27 +154,6 @@ def analyze_with_gemini(req: AnalyzeRequest):
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-# ── Intro checklist endpoint ───────────────────────────────────────────────────
-
-class IntroAnalysisRequest(BaseModel):
-    intro_text: str
-
-
-@app.post("/api/intro-analysis")
-def intro_analysis(req: IntroAnalysisRequest):
-    api_key = _get_api_key()
-    if not api_key:
-        raise HTTPException(
-            status_code=400,
-            detail="Chave de API do Gemini não configurada no servidor.",
-        )
-    try:
-        elementos = analyze_intro_checklist(req.intro_text, api_key)
-        return {"elementos": elementos}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
 # ── Intro elements (manual flow) ───────────────────────────────────────────────
 
 class IntroElementsRequest(BaseModel):
@@ -193,12 +163,7 @@ class IntroElementsRequest(BaseModel):
 
 @app.post("/api/intro-elements")
 def intro_elements(req: IntroElementsRequest):
-    """Identify Introduction elements for the manual flow (excerpts + confidence).
-
-    Never blocks the flow: with AI enabled it tries Gemini and, on failure, falls
-    back to the local rule-based identification while signalling that the automatic
-    identification could not be completed. Without a key it uses local rules.
-    """
+    """Identifica elementos da Introdução (IA com fallback para regras locais; nunca bloqueia o fluxo)."""
     text = (req.intro_text or "").strip()
     if not text:
         return {"elementos": [], "metodo": "local", "erro": None}
@@ -231,12 +196,7 @@ async def extract_segments(
     file: UploadFile = File(...),
     propose_mapping: bool = Form(False),
 ):
-    """Extract text and run the document-understanding pipeline for user review.
-
-    Order: convert → clean → detect segments → (optional) propose mapping → extract
-    first-page metadata → analyze the Introduction and extract its elements. The AI
-    steps are optional; metadata and segments survive even if the AI step fails.
-    """
+    """Extrai texto, segmentos, metadados e elementos da Introdução para revisão do usuário."""
     filename = file.filename or "documento"
     file_bytes = await file.read()
     api_key = _get_api_key()
@@ -313,35 +273,6 @@ def analyze_mapped(req: AnalyzeMappedRequest):
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-# ── Legacy document endpoint (kept for Streamlit / backward compat) ────────────
-
-@app.post("/api/analyze/document")
-async def analyze_document_upload(
-    file: UploadFile = File(...),
-    rigor: str = Form("Médio"),
-    use_gemini: bool = Form(False),
-):
-    filename = file.filename or "documento"
-    file_bytes = await file.read()
-
-    config = AnalysisConfig(
-        modo_analise="Análise detalhada",
-        modelo_semantico="Sentence-BERT padrão",
-        nivel_rigor=rigor,
-    )
-    try:
-        result = analyze_document_with_docling(filename, file_bytes, config)
-        if use_gemini:
-            api_key = _get_api_key()
-            if api_key:
-                _attach_gemini_report(result, result["secoes_extraidas"], rigor, api_key)
-        return result
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
 # ── Gemini report helper ───────────────────────────────────────────────────────
 
 def _attach_gemini_report(
@@ -351,8 +282,7 @@ def _attach_gemini_report(
     api_key: str,
     additional_info: str = "",
 ) -> None:
-    """Anexa o relatório Gemini sem derrubar a análise: se a API falhar, a
-    análise SBERT completa é preservada e o erro vai em result["gemini_erro"]."""
+    """Anexa o relatório Gemini sem derrubar a análise; falhas vão em result["gemini_erro"]."""
     try:
         result["gemini_report"] = _call_gemini_report(
             sections, result, rigor, api_key, additional_info

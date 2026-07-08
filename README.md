@@ -148,7 +148,6 @@ CoerencIA/
 | `POST` | `/api/analyze` | Análise SBERT do preenchimento manual (somente local) |
 | `POST` | `/api/analyze/full` | Análise SBERT + diagnóstico Gemini (manual) |
 | `POST` | `/api/intro-elements` | Identificação de elementos da Introdução (IA com fallback local) |
-| `POST` | `/api/intro-analysis` | Checklist de elementos da Introdução (legado) |
 | `POST` | `/api/extract-segments` | Upload: extrai texto, metadados, segmentos e elementos da Introdução |
 | `POST` | `/api/analyze-mapped` | Upload: análise a partir do mapeamento confirmado pelo usuário |
 

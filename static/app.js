@@ -15,8 +15,7 @@ const SECTION_OPTIONS = [
 
 const SECTION_LABELS = Object.fromEntries(SECTION_OPTIONS.map(o => [o.value, o.label]));
 
-// Seções acadêmicas que o usuário pode preencher manualmente (além da Introdução
-// e do Referencial Teórico, que têm etapas próprias).
+// Seções preenchíveis manualmente (Introdução e Referencial Teórico têm etapas próprias).
 const MANUAL_SECTIONS = [
   { key: 'problema',    label: 'Problema de Pesquisa', desc: 'Defina a lacuna e formule a questão central que o trabalho responde.' },
   { key: 'objetivos',   label: 'Objetivos',            desc: 'Objetivo geral e objetivos específicos. Use verbos de ação.' },
@@ -44,10 +43,7 @@ const PROBLEM_TYPES = ['problema', 'lacuna'];
 const OBJETIVO_TYPES = ['objetivo_geral', 'objetivos_especificos', 'proposta'];
 
 // ── Estado ──────────────────────────────────────────────────────────────────────
-// phase: 'ai-decision' → 'mode-select' → 'manual' | 'upload'
-// manual: state.manual.phase = metadata|intro|intro-elements|ask-referencial|
-//         referencial|pick-section|section|review|loading|results
-// upload: uploadStep 0=file, 1=config, 2=loading-extract, 3=mapping, 4=loading-analyze, 5=results
+// Fluxo: phase 'ai-decision' → 'mode-select' → 'manual' (subfases em manual.phase) | 'upload' (etapas em uploadStep).
 
 function freshManual() {
   return {
@@ -86,7 +82,6 @@ const state = {
   additionalInfo: '',
   rigor: 'Médio',
   results: null,
-  error: null,
 };
 
 // ── Boot ────────────────────────────────────────────────────────────────────────
@@ -415,8 +410,7 @@ function renderRefSubsPreview(subs) {
     <div class="ref-subs">${named.map(s => `<span class="ref-sub-chip">${escHtml([s.numeracao, s.titulo].filter(Boolean).join(' '))}</span>`).join('')}</div>`;
 }
 
-// Detecta títulos de subseção em texto colado: linhas numeradas curtas sem
-// pontuação final ("2.1 Título") ou linhas curtas em caixa alta.
+// Detecta títulos de subseção: linhas numeradas curtas ("2.1 Título") ou linhas curtas em caixa alta.
 function parseRefSubsections(text) {
   const subs = [];
   let cur = null;
@@ -1149,7 +1143,7 @@ function attachResultHandlers() {
       manual: freshManual(),
       uploadStep: 0, uploadFile: null, documentSegments: null, sectionMapping: {},
       metadados: { titulo: '', autores: [], extraido_por: '' }, introElementos: [],
-      additionalInfo: '', results: null, error: null,
+      additionalInfo: '', results: null,
     });
     render();
   });
@@ -1199,7 +1193,6 @@ async function runManualIntroAnalysis() {
 async function runManualAnalysis() {
   const m = state.manual;
   m.phase = 'loading';
-  state.error = null;
   render();
 
   const payload = {
@@ -1231,7 +1224,6 @@ async function runManualAnalysis() {
     state.results = await res.json();
     m.phase = 'results';
   } catch (err) {
-    state.error = err.message;
     m.phase = 'review';
     alert('Erro na análise: ' + err.message);
   }
@@ -1240,7 +1232,6 @@ async function runManualAnalysis() {
 
 async function runExtractSegments() {
   state.uploadStep = 2;
-  state.error = null;
   render();
   try {
     const form = new FormData();
@@ -1256,7 +1247,6 @@ async function runExtractSegments() {
     state.documentSegments.forEach((seg, i) => { if (seg.sugerido && seg.sugerido !== 'ignorar') state.sectionMapping[String(i)] = seg.sugerido; });
     state.uploadStep = 3;
   } catch (err) {
-    state.error = err.message;
     state.uploadStep = 1;
     alert('Erro na extração: ' + err.message);
   }
@@ -1265,7 +1255,6 @@ async function runExtractSegments() {
 
 async function runMappedAnalysis() {
   state.uploadStep = 4;
-  state.error = null;
   render();
   try {
     const res = await fetch('/api/analyze-mapped', {
@@ -1285,7 +1274,6 @@ async function runMappedAnalysis() {
     state.results = await res.json();
     state.uploadStep = 5;
   } catch (err) {
-    state.error = err.message;
     state.uploadStep = 3;
     alert('Erro na análise: ' + err.message);
   }

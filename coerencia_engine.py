@@ -1,83 +1,16 @@
 from __future__ import annotations
 
-import io
-import importlib
 import json
 import os
 import re
-import time
 import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
 import numpy as np
-
-docx_module: Any = importlib.import_module("docx")
-pypdf_module: Any = importlib.import_module("pypdf")
-sentence_transformers_module: Any = importlib.import_module("sentence_transformers")
-google_genai: Any = importlib.import_module("google.genai")
-genai_types: Any = importlib.import_module("google.genai.types")
-
-Document = docx_module.Document
-PdfReader = pypdf_module.PdfReader
-SentenceTransformer = sentence_transformers_module.SentenceTransformer
-
-GEMINI_SYSTEM_INSTRUCTION = (
-    "Você é um professor de universidade altamente qualificado, membro experiente de bancas avaliadoras "
-    "de Trabalhos de Conclusão de Curso (TCCs). Sua capacidade principal é identificar automaticamente "
-    "desalinhamentos semânticos e estruturais entre diferentes seções de textos acadêmicos digitais. "
-    "Você receberá textos de pares de seções de um TCC (ex.: Introdução vs. Objetivos, Objetivos vs. Resultados) "
-    "juntamente com uma nota de similaridade semântica já calculada pelo motor do modelo Sentence-BERT. "
-    "Seu objetivo é interpretar esse score de similaridade e o conteúdo dos textos para avaliar a coesão lógica. "
-    "Caso a similaridade seja baixa, você deve apontar os trechos com menor alinhamento, explicar o motivo "
-    "do desalinhamento e fornecer sugestões claras e automatizadas de reescrita para corrigir a inconsistência metodológica."
-)
-
-MODEL_PROMPT_BLOCKS = {
-    "Sentence-BERT padrão": (
-        "Modelo Sentence-BERT padrão. Foque na coerência semântica geral, "
-        "comparando os embeddings habituais da linguagem estruturada acadêmica."
-    ),
-    "Modelo Customizado": (
-        "Modelo customizado com fine-tuning específico. A avaliação deve dar peso redobrado "
-        "a jargões técnicos da área de pesquisa e à coerência estrutural muito específica desta linha de estudo."
-    ),
-}
-
-RIGOR_PROMPT_BLOCKS = {
-    "Baixo": (
-        "Nível Baixo: Forneça apenas alertas leves. Indique apenas inconsistências e desalinhamentos "
-        "graves e muito óbvios. Tolere pequenas variações argumentativas."
-    ),
-    "Médio": (
-        "Nível Médio (Padrão): Faça uma avaliação equilibrada. Destaque possíveis desalinhamentos estruturais "
-        "(ex.: objetivos específicos não contemplados na metodologia ou resultados que não respondem à pergunta central). "
-        "Indique o alinhamento como Forte, Moderado ou Fraco."
-    ),
-    "Alto": (
-        "Nível Alto: Seja extremamente sensível e rigoroso. Reduza o limiar de tolerância. "
-        "Identifique desalinhamentos muito sutis e incoerências conceituais leves, marcando qualquer falha "
-        "na dependência lógica rigorosa entre problema, método e conclusão."
-    ),
-}
-
-MODE_PROMPT_BLOCKS = {
-    "Análise básica": (
-        "Forneça um painel geral e direto. Indique se os textos parecem coerentes, "
-        "apresente a interpretação do grau de similaridade em uma única frase e diga se a estrutura está satisfatória."
-    ),
-    "Análise detalhada": (
-        "Gere um Relatório Detalhado com: 1) A interpretação do nível de alinhamento; "
-        "2) Citações dos trechos específicos com menor alinhamento; 3) O motivo exato de um elemento não conversar com o outro; "
-        "4) Pontos fortes e pontos de atenção; 5) Uma recomendação explícita de como o aluno deve reescrever o texto para corrigir a falha."
-    ),
-    "Comparação entre versões": (
-        "Exiba uma matriz comparativa. Avalie se o Índice Global e o alinhamento entre as seções "
-        "(ex.: Objetivos vs. Resultados) apresentaram evolução. Gere uma mensagem automática indicando se houve melhora significativa "
-        "no alinhamento ou se os novos ajustes prejudicaram a coesão."
-    ),
-}
+from google import genai
+from sentence_transformers import SentenceTransformer
 
 # Seções centrais — participam dos embeddings, dos pares estratégicos e do IGC.
 SECTIONS_ORDER = [
@@ -89,8 +22,7 @@ SECTIONS_ORDER = [
     "conclusao",
 ]
 
-# Seções extras — reconhecidas, exibidas e usadas como contexto da análise/relatório,
-# mas que NÃO entram nos pares estratégicos nem alteram a fórmula do IGC.
+# Seções extras — contexto da análise/relatório; não entram nos pares nem no IGC.
 EXTRA_SECTIONS = ["referencial"]
 
 SECTION_LABELS = {
@@ -196,8 +128,6 @@ STOPWORDS_PT = {
     "qual",
     "quais",
 }
-
-GEMINI_BACKOFF_DELAYS = (5, 15, 30)
 
 # Regex patterns for cleaning Docling Markdown output
 _RE_DOCLING_TABLE_SEP = re.compile(r'^[\|\-\+\=\:\s]+$')
@@ -306,85 +236,8 @@ def _section_from_heading(line: str) -> str | None:
     return None
 
 
-def _fallback_extract_section(full_text: str, section_key: str) -> str:
-    keywords = {
-        "introducao": ["introdução", "introducao", "contexto"],
-        "problema": ["problema", "questão", "questao"],
-        "objetivos": ["objetivo", "objetivos"],
-        "metodologia": ["metodologia", "método", "metodo"],
-        "resultados": ["resultado", "resultados", "discussão", "discussao"],
-        "conclusao": ["conclusão", "conclusao", "considerações finais", "consideracoes finais"],
-    }
-    lowered = full_text.lower()
-    for kw in keywords[section_key]:
-        pos = lowered.find(kw)
-        if pos != -1:
-            start = max(0, pos - 350)
-            end = min(len(full_text), pos + 1450)
-            return full_text[start:end].strip()
-    return ""
-
-
-def segment_sections(full_text: str) -> dict[str, str]:
-    sections: dict[str, list[str]] = {key: [] for key in SECTIONS_ORDER}
-    active_section: str | None = None
-    ignoring = False
-    filtered_lines: list[str] = []
-
-    for raw_line in full_text.splitlines():
-        line = raw_line.strip()
-        detected = _section_from_heading(line)
-        if detected:
-            ignoring = detected == "ignorar"
-            active_section = detected if detected in SECTIONS_ORDER else None
-            continue
-
-        if ignoring:
-            continue
-
-        if active_section and line:
-            sections[active_section].append(line)
-        filtered_lines.append(line)
-
-    finalized = {key: _normalize_spaces("\n".join(value)) for key, value in sections.items()}
-    filtered_text = "\n".join(filtered_lines)
-
-    for key in SECTIONS_ORDER:
-        if len(finalized[key]) < 80:
-            fallback = _fallback_extract_section(filtered_text, key)
-            if len(fallback) > len(finalized[key]):
-                finalized[key] = _normalize_spaces(fallback)
-
-    return finalized
-
-
-def extract_text_from_pdf(file_bytes: bytes) -> str:
-    reader = PdfReader(io.BytesIO(file_bytes))
-    pages = [page.extract_text() or "" for page in reader.pages]
-    return _normalize_spaces("\n\n".join(pages))
-
-
-def extract_text_from_docx(file_bytes: bytes) -> str:
-    document = Document(io.BytesIO(file_bytes))
-    paragraphs = [paragraph.text for paragraph in document.paragraphs]
-    return _normalize_spaces("\n".join(paragraphs))
-
-
-def extract_document_text(filename: str, file_bytes: bytes) -> str:
-    lowered = filename.lower()
-    if lowered.endswith(".pdf"):
-        return extract_text_from_pdf(file_bytes)
-    if lowered.endswith(".docx"):
-        return extract_text_from_docx(file_bytes)
-    raise ValueError("Formato não suportado. Envie um arquivo PDF ou DOCX.")
-
-
 def _clean_docling_markdown(text: str) -> str:
-    """Remove non-textual Markdown artifacts produced by Docling before segmentation.
-
-    Removes: table separator rows (|---|---), image syntax, standalone binary-file
-    links, and lines where less than 15 % of characters are alphanumeric.
-    """
+    """Remove artefatos não textuais do Markdown do Docling (tabelas, imagens, links binários, lixo)."""
     output: list[str] = []
     for line in text.splitlines():
         stripped = line.strip()
@@ -489,7 +342,7 @@ def _critical_excerpt(
     return sentences_a[lowest_idx], sentences_b[best_b_idx], float(best_matches[lowest_idx])
 
 
-def _build_suggestion(pair_label: str, excerpt_a: str, excerpt_b: str, section_anchor: str) -> str:
+def _build_suggestion(pair_label: str, excerpt_b: str, section_anchor: str) -> str:
     keywords = _extract_keywords(section_anchor)
     missing = [kw for kw in keywords[:5] if kw not in _strip_accents(excerpt_b.lower())]
     missing_text = ", ".join(missing[:3]) if missing else "termos-chave do problema/objetivo"
@@ -554,7 +407,7 @@ def analyze_sections(
 
         if score < rigor_cfg["critica"]:
             excerpt_a, excerpt_b, excerpt_score = _critical_excerpt(model, left_text, right_text)
-            suggestion = _build_suggestion(pair_label, excerpt_a, excerpt_b, left_text)
+            suggestion = _build_suggestion(pair_label, excerpt_b, left_text)
             critical_rows.append(
                 {
                     "par": pair_label,
@@ -595,306 +448,8 @@ def analyze_sections(
     }
 
 
-def analyze_document_bytes(file_name: str, file_bytes: bytes, config: AnalysisConfig) -> dict[str, Any]:
-    text = extract_document_text(file_name, file_bytes)
-    if len(text) < 600:
-        raise ValueError("Não foi possível extrair texto suficiente do arquivo para análise estrutural.")
-    sections = segment_sections(text)
-    result = analyze_sections(sections, config)
-    result["arquivo"] = file_name
-    return result
-
-
-def analyze_mode(
-    config: AnalysisConfig,
-    primary_file_name: str,
-    primary_file_bytes: bytes,
-    secondary_file_name: str | None = None,
-    secondary_file_bytes: bytes | None = None,
-) -> dict[str, Any]:
-    if config.modo_analise != "Comparação entre versões":
-        return {
-            "tipo_resultado": "single",
-            "analise": analyze_document_bytes(primary_file_name, primary_file_bytes, config),
-        }
-
-    if not secondary_file_name or not secondary_file_bytes:
-        raise ValueError("No modo de comparação entre versões, envie dois arquivos (versão base e versão revisada).")
-
-    base = analyze_document_bytes(primary_file_name, primary_file_bytes, config)
-    revised = analyze_document_bytes(secondary_file_name, secondary_file_bytes, config)
-
-    delta_igc = round(revised["painel_geral"]["igc"] - base["painel_geral"]["igc"], 4)
-
-    base_scores = {item["par"]: item["similaridade"] for item in base["matriz_similaridade"]}
-    revised_scores = {item["par"]: item["similaridade"] for item in revised["matriz_similaridade"]}
-    deltas = []
-    for _, _, pair_label in MANDATORY_PAIRS:
-        delta = round(revised_scores.get(pair_label, 0.0) - base_scores.get(pair_label, 0.0), 4)
-        deltas.append({"par": pair_label, "delta": delta})
-
-    return {
-        "tipo_resultado": "comparacao",
-        "analise_base": base,
-        "analise_revisada": revised,
-        "comparativo": {
-            "delta_igc": delta_igc,
-            "deltas_por_par": deltas,
-        },
-    }
-
-
-def _truncate_for_prompt(text: str, max_chars: int = 2400) -> str:
-    cleaned = _normalize_spaces(text)
-    if len(cleaned) <= max_chars:
-        return cleaned
-    return f"{cleaned[:max_chars]}..."
-
-
-def _build_pair_prompt(
-    section_a_name: str,
-    section_a_text: str,
-    section_b_name: str,
-    section_b_text: str,
-    score: float,
-    config: AnalysisConfig,
-) -> str:
-    model_block = MODEL_PROMPT_BLOCKS.get(config.modelo_semantico, MODEL_PROMPT_BLOCKS["Sentence-BERT padrão"])
-    rigor_block = RIGOR_PROMPT_BLOCKS.get(config.nivel_rigor, RIGOR_PROMPT_BLOCKS["Médio"])
-    mode_block = MODE_PROMPT_BLOCKS.get(config.modo_analise, MODE_PROMPT_BLOCKS["Análise detalhada"])
-
-    return (
-        "Professor, analise o seguinte par de seções extraídas de um TCC.\n\n"
-        f"Seção A ({section_a_name}):\n'{_truncate_for_prompt(section_a_text)}'\n\n"
-        f"Seção B ({section_b_name}):\n'{_truncate_for_prompt(section_b_text)}'\n\n"
-        f"Similaridade Semântica (Calculada via {config.modelo_semantico}): {score:.4f}\n"
-        f"Modo de Análise Solicitado: {config.modo_analise}\n"
-        f"Nível de Rigor Solicitado: {config.nivel_rigor}\n\n"
-        f"Diretriz de Modelo: {model_block}\n"
-        f"Diretriz de Rigor: {rigor_block}\n"
-        f"Diretriz de Modo: {mode_block}\n\n"
-        "Com base nestas configurações, gere o seu diagnóstico e relatório para este par específico "
-        "em Markdown, com linguagem objetiva e orientada a ação."
-    )
-
-
-def _build_comparison_prompt(payload: dict[str, Any], config: AnalysisConfig) -> str:
-    model_block = MODEL_PROMPT_BLOCKS.get(config.modelo_semantico, MODEL_PROMPT_BLOCKS["Sentence-BERT padrão"])
-    rigor_block = RIGOR_PROMPT_BLOCKS.get(config.nivel_rigor, RIGOR_PROMPT_BLOCKS["Médio"])
-    mode_block = MODE_PROMPT_BLOCKS.get(config.modo_analise, MODE_PROMPT_BLOCKS["Comparação entre versões"])
-
-    base = payload["analise_base"]["painel_geral"]
-    revised = payload["analise_revisada"]["painel_geral"]
-    comparison_data = {
-        "igc_base": base["igc"],
-        "igc_revisada": revised["igc"],
-        "delta_igc": payload["comparativo"]["delta_igc"],
-        "deltas_por_par": payload["comparativo"]["deltas_por_par"],
-        "matriz_base": payload["analise_base"]["matriz_similaridade"],
-        "matriz_revisada": payload["analise_revisada"]["matriz_similaridade"],
-    }
-
-    return (
-        "Professor, analise a comparação entre duas versões de um TCC.\n\n"
-        f"Dados quantitativos (Sentence-BERT):\n{json.dumps(comparison_data, ensure_ascii=False, indent=2)}\n\n"
-        f"Modo de Análise Solicitado: {config.modo_analise}\n"
-        f"Nível de Rigor Solicitado: {config.nivel_rigor}\n"
-        f"Tipo de Modelo: {config.modelo_semantico}\n\n"
-        f"Diretriz de Modelo: {model_block}\n"
-        f"Diretriz de Rigor: {rigor_block}\n"
-        f"Diretriz de Modo: {mode_block}\n\n"
-        "Gere um relatório em Markdown com: diagnóstico comparativo, evolução ou regressão do IGC, "
-        "pares que melhoraram/pioraram, impacto acadêmico e recomendações de reescrita prioritárias."
-    )
-
-
-def _gemini_model(api_key: str) -> Any:
-    return google_genai.Client(api_key=api_key)
-
-
-def _call_gemini(client: Any, prompt: str) -> str:
-    last_error: Exception | None = None
-    for attempt, delay_seconds in enumerate((0, *GEMINI_BACKOFF_DELAYS), start=1):
-        try:
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=prompt,
-                config=genai_types.GenerateContentConfig(system_instruction=GEMINI_SYSTEM_INSTRUCTION),
-            )
-            text = getattr(response, "text", "") or ""
-            return text.strip()
-        except Exception as exc:  # noqa: BLE001 - handle SDK/network errors uniformly
-            last_error = exc
-            error_text = str(exc)
-            status_code = getattr(exc, "status_code", None)
-            if status_code not in {429, 503} and "429" not in error_text and "503" not in error_text and "UNAVAILABLE" not in error_text:
-                raise
-            if attempt >= 4:
-                break
-            time.sleep(delay_seconds)
-
-    raise RuntimeError(
-        "A API do Gemini está indisponível no momento após 3 tentativas com backoff exponencial. "
-        "Tente novamente mais tarde."
-    ) from last_error
-
-
-def _local_report_header(analysis: dict[str, Any]) -> list[str]:
-    panel = analysis["painel_geral"]
-    lines = [
-        "## Diagnóstico CoerencIA",
-        f"- IGC: **{panel['igc']:.2f}** - {panel['classificacao']}",
-        f"- Similaridade média: **{panel['similaridade_media']:.2f}**",
-        f"- Modo: **{panel['modo_analise']}**",
-        f"- Modelo: **{panel['modelo_semantico']}**",
-        f"- Rigor: **{panel['nivel_rigor']}**",
-        "",
-        "### Pares avaliados",
-    ]
-    for row in analysis["matriz_similaridade"]:
-        lines.append(f"- {row['par']}: **{row['similaridade']:.2f}** ({row['interpretação']})")
-    return lines
-
-
-def _local_pair_summary(pair: str, score: float, gemini_text: str, config: AnalysisConfig) -> str:
-    band, _, css_class = _semantic_band(score, config.nivel_rigor)
-    return (
-        f"### {pair}\n"
-        f"- Similaridade SBERT: **{score:.2f}**\n"
-        f"- Interpretação: **{band}**\n"
-        f"- Classe visual: `{css_class}`\n\n"
-        f"{gemini_text if gemini_text else 'Sem retorno textual da Gemini para este par.'}"
-    )
-
-
-def generate_gemini_report(payload: dict[str, Any], config: AnalysisConfig, api_key: str | None = None) -> dict[str, Any]:
-    resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-    if not resolved_key:
-        raise ValueError("A chave da API Gemini não foi encontrada. Defina GOOGLE_API_KEY ou GEMINI_API_KEY.")
-
-    model = _gemini_model(resolved_key)
-
-    if payload["tipo_resultado"] == "comparacao":
-        base = payload["analise_base"]
-        revised = payload["analise_revisada"]
-
-        base_by_label = {item["par"]: item for item in base["matriz_similaridade"]}
-        revised_by_label = {item["par"]: item for item in revised["matriz_similaridade"]}
-
-        diagnostics: list[dict[str, str]] = []
-        for section_a_key, section_b_key, pair_label in MANDATORY_PAIRS:
-            base_score = base_by_label.get(pair_label, {}).get("similaridade", 0.0)
-            revised_score = revised_by_label.get(pair_label, {}).get("similaridade", 0.0)
-            pair_prompt = _build_pair_prompt(
-                section_a_name=f"{SECTION_LABELS[section_a_key]} (Versão Base)",
-                section_a_text=base["secoes_extraidas"].get(section_a_key, ""),
-                section_b_name=f"{SECTION_LABELS[section_b_key]} (Versão Base)",
-                section_b_text=base["secoes_extraidas"].get(section_b_key, ""),
-                score=base_score,
-                config=config,
-            )
-            pair_report_base = _call_gemini(model, pair_prompt)
-
-            revised_prompt = _build_pair_prompt(
-                section_a_name=f"{SECTION_LABELS[section_a_key]} (Versão Revisada)",
-                section_a_text=revised["secoes_extraidas"].get(section_a_key, ""),
-                section_b_name=f"{SECTION_LABELS[section_b_key]} (Versão Revisada)",
-                section_b_text=revised["secoes_extraidas"].get(section_b_key, ""),
-                score=revised_score,
-                config=config,
-            )
-            pair_report_revised = _call_gemini(model, revised_prompt)
-
-            diagnostics.append(
-                {
-                    "par": pair_label,
-                    "diagnostico": (
-                        f"**Versão Base**\n\n{pair_report_base}\n\n"
-                        f"**Versão Revisada**\n\n{pair_report_revised}"
-                    ),
-                }
-            )
-
-        final_report = _local_report_header(revised)
-        final_report.extend(
-            [
-                "",
-                "### Evolução entre versões",
-                f"- IGC base: **{base['painel_geral']['igc']:.2f}**",
-                f"- IGC revisada: **{revised['painel_geral']['igc']:.2f}**",
-                f"- Delta de IGC: **{payload['comparativo']['delta_igc']:+.2f}**",
-                "",
-                "### Interpretação qualitativa por par",
-            ]
-        )
-        for item in diagnostics:
-            final_report.append(f"- {item['par']}: diagnóstico gerado com comparação base vs. revisada.")
-
-        return {
-            "relatorio_markdown": "\n".join(final_report),
-            "diagnosticos_por_par": diagnostics,
-        }
-
-    analysis = payload["analise"]
-    by_label = {item["par"]: item for item in analysis["matriz_similaridade"]}
-
-    diagnostics: list[dict[str, str]] = []
-    for section_a_key, section_b_key, pair_label in MANDATORY_PAIRS:
-        score = by_label.get(pair_label, {}).get("similaridade", 0.0)
-        prompt = _build_pair_prompt(
-            section_a_name=SECTION_LABELS[section_a_key],
-            section_a_text=analysis["secoes_extraidas"].get(section_a_key, ""),
-            section_b_name=SECTION_LABELS[section_b_key],
-            section_b_text=analysis["secoes_extraidas"].get(section_b_key, ""),
-            score=score,
-            config=config,
-        )
-        pair_report = _call_gemini(model, prompt)
-        diagnostics.append({"par": pair_label, "diagnostico": pair_report})
-
-    final_report = _local_report_header(analysis)
-    final_report.extend([
-        "",
-        "### Interpretação qualitativa por par",
-    ])
-    for item in diagnostics:
-        final_report.extend([
-            f"#### {item['par']}",
-            item["diagnostico"],
-            "",
-        ])
-
-    if analysis["trechos_criticos"]:
-        final_report.extend(["### Alertas críticos"])
-        for critical in analysis["trechos_criticos"][:3]:
-            final_report.append(f"- {critical['sugestao']}")
-
-    return {
-        "relatorio_markdown": "\n".join(final_report),
-        "diagnosticos_por_par": diagnostics,
-    }
-
-
-def analyze_document_with_docling(file_name: str, file_bytes: bytes, config: AnalysisConfig) -> dict[str, Any]:
-    """Extract text via Docling, segment sections, and run coherence analysis."""
-    from document_converter import convert_document_to_markdown
-
-    markdown = convert_document_to_markdown(file_name, file_bytes)
-    if len(markdown) < 200:
-        raise ValueError("Não foi possível extrair texto suficiente do arquivo para análise estrutural.")
-    cleaned = _clean_docling_markdown(markdown)
-    sections = segment_sections(cleaned)
-    result = analyze_sections(sections, config)
-    result["arquivo"] = file_name
-    result["markdown_extraido"] = markdown
-    result["secoes_detectadas"] = {k: v for k, v in sections.items() if v}
-    return result
-
-
 def _group_numbered_subsections(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Agrupa segmentos com numeração composta ("3.1 Câncer") no segmento
-    principal anterior de mesmo número ("3 Referencial Teórico"), que recebe o
-    conteúdo agregado e a lista de subseções em "subsecoes"."""
+    """Agrupa subseções numeradas ("3.1 Câncer") no segmento principal anterior de mesmo número."""
     grouped: list[dict[str, Any]] = []
     for seg in segments:
         sub = re.match(r"^(\d{1,2}(?:\.\d{1,2})+)[.)]?\s+(.+)$", seg.get("heading") or "")
@@ -913,11 +468,7 @@ def _group_numbered_subsections(segments: list[dict[str, Any]]) -> list[dict[str
 
 
 def detect_document_segments(text: str) -> list[dict[str, Any]]:
-    """Split Markdown text into heading+content pairs for user review.
-
-    Subseções numeradas são agrupadas na seção principal correspondente — o
-    usuário classifica apenas a seção principal, e as subseções aparecem como
-    etiquetas informativas."""
+    """Divide o Markdown em pares título+conteúdo para revisão do usuário, agrupando subseções numeradas."""
     segments: list[dict[str, Any]] = []
     current_heading = ""
     current_lines: list[str] = []
@@ -943,24 +494,6 @@ def detect_document_segments(text: str) -> list[dict[str, Any]]:
 
     _flush()
     return _group_numbered_subsections(segments)
-
-
-def merge_confirmed_segments(
-    segments: list[dict], user_mapping: dict[str, str]
-) -> dict[str, str]:
-    """Merge document segments into section dict using user-confirmed mapping."""
-    buckets: dict[str, list[str]] = {key: [] for key in SECTIONS_ORDER}
-    for i, seg in enumerate(segments):
-        role = user_mapping.get(str(i)) or seg.get("sugerido")
-        if not role or role not in SECTIONS_ORDER:
-            continue
-        text = seg.get("content", "").strip()
-        if text:
-            buckets[role].append(text)
-    return {
-        key: _normalize_spaces("\n".join(texts))
-        for key, texts in buckets.items()
-    }
 
 
 def propose_section_mapping_with_ai(
@@ -992,13 +525,12 @@ def propose_section_mapping_with_ai(
     )
 
     try:
-        client = google_genai.Client(api_key=resolved_key)
+        client = genai.Client(api_key=resolved_key)
         response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
         raw = getattr(response, "text", "") or ""
         json_match = re.search(r"\{.*\}", raw, re.DOTALL)
         if json_match:
-            import json as _json
-            data = _json.loads(json_match.group())
+            data = json.loads(json_match.group())
             mapping = data.get("mapeamento", {})
             for i, seg in enumerate(segments):
                 candidate = mapping.get(str(i))
@@ -1008,40 +540,6 @@ def propose_section_mapping_with_ai(
         pass
 
     return segments
-
-
-def analyze_intro_checklist(
-    intro_text: str, api_key: str | None = None
-) -> list[dict]:
-    """Return a checklist of academic elements found in the Introduction text."""
-    resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
-    if not resolved_key or not intro_text.strip():
-        return []
-
-    prompt = (
-        "Analise o trecho de Introdução de um TCC abaixo. Identifique se cada elemento "
-        "acadêmico está presente, parcialmente presente ou ausente.\n"
-        "Elementos: Contextualização do tema, Problema de pesquisa ou lacuna, "
-        "Justificativa/relevância, Objetivo geral, Objetivos específicos, "
-        "Metodologia mencionada, Estrutura do trabalho.\n\n"
-        "Responda apenas com JSON:\n"
-        '{"elementos": [{"nome": "...", "status": "presente|parcial|ausente", "observacao": "..."}]}\n\n'
-        f"Introdução:\n{intro_text[:3000]}"
-    )
-
-    try:
-        client = google_genai.Client(api_key=resolved_key)
-        response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
-        raw = getattr(response, "text", "") or ""
-        json_match = re.search(r"\{.*\}", raw, re.DOTALL)
-        if json_match:
-            import json as _json
-            data = _json.loads(json_match.group())
-            return data.get("elementos", [])
-    except Exception:
-        pass
-
-    return []
 
 
 # ── Metadados do documento (título e autores) ───────────────────────────────────
@@ -1153,12 +651,7 @@ def _metadata_heuristic(text: str) -> dict[str, Any]:
 
 
 def extract_document_metadata(text: str, api_key: str | None = None) -> dict[str, Any]:
-    """Extract title and authors from the document preamble.
-
-    Uses local heuristics by default; when a Gemini key is available, refines the
-    extraction with the model. Always returns a usable structure even on failure,
-    so the user can correct it manually afterwards.
-    """
+    """Extrai título e autores do preâmbulo: heurística local, refinada por IA quando há chave."""
     heuristic = _metadata_heuristic(text)
 
     resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
@@ -1180,7 +673,7 @@ def extract_document_metadata(text: str, api_key: str | None = None) -> dict[str
     )
 
     try:
-        client = google_genai.Client(api_key=resolved_key)
+        client = genai.Client(api_key=resolved_key)
         response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
         raw = getattr(response, "text", "") or ""
         json_match = re.search(r"\{.*\}", raw, re.DOTALL)
@@ -1306,11 +799,7 @@ def _intro_elements_heuristic(intro_text: str) -> list[dict[str, Any]]:
 
 
 def _intro_elements_ai(intro_text: str, api_key: str) -> list[dict[str, Any]]:
-    """Call Gemini to identify Introduction elements. Raises on API/parse failure.
-
-    Kept separate from the public function so callers that need to detect an AI
-    failure (e.g. to inform the user) can do so without the silent fallback.
-    """
+    """Identifica elementos da Introdução via Gemini; lança exceção em falha de API/parse."""
     tipos = ", ".join(INTRO_ELEMENT_LABELS.keys())
     prompt = (
         "Analise o texto da Introdução de um trabalho acadêmico (TCC ou artigo).\n"
@@ -1326,7 +815,7 @@ def _intro_elements_ai(intro_text: str, api_key: str) -> list[dict[str, Any]]:
         f"Introdução:\n{intro_text[:4000]}"
     )
 
-    client = google_genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key)
     response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
     raw = getattr(response, "text", "") or ""
     json_match = re.search(r"\{.*\}", raw, re.DOTALL)
@@ -1355,12 +844,7 @@ def _intro_elements_ai(intro_text: str, api_key: str) -> list[dict[str, Any]]:
 
 
 def analyze_intro_elements(intro_text: str, api_key: str | None = None) -> list[dict[str, Any]]:
-    """Identify academic elements (problem, objectives, gap, etc.) inside the Introduction.
-
-    Returns excerpts preserving the document's original text. Uses local rules by
-    default and refines with Gemini when a key is available; on AI failure, the
-    rule-based result is preserved so the flow never breaks.
-    """
+    """Identifica elementos acadêmicos na Introdução: regras locais, refinadas por IA com fallback."""
     intro_text = (intro_text or "").strip()
     if not intro_text:
         return []
@@ -1391,14 +875,7 @@ def apply_intro_elements(
     sections: dict[str, str],
     intro_elements: list[dict] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Resolve the origin of Problem/Objectives and inject confirmed intro excerpts.
-
-    Shared by the automatic and the manual flows. A dedicated section always has
-    priority ('secao_propria'). When it is empty, the confirmed excerpts identified
-    inside the Introduction are used as an internal representation ('introducao') —
-    only the excerpts, never the whole Introduction, so nothing is double-counted.
-    When neither exists, the section stays 'ausente'. Returns (sections, origem).
-    """
+    """Resolve a origem de Problema/Objetivos: seção própria > trechos confirmados da Introdução > ausente."""
     confirmed = [e for e in (intro_elements or []) if e.get("usar")]
     origem: dict[str, str] = {}
 
@@ -1424,12 +901,7 @@ def assemble_sections_from_mapping(
     user_mapping: dict[str, str],
     intro_elements: list[dict] | None = None,
 ) -> dict[str, Any]:
-    """Build the analysis input from the user-confirmed segment mapping.
-
-    Returns the core sections dict, the Referencial Teórico text (context only),
-    and the origin of each strategic section ('secao_propria', 'introducao' or
-    'ausente').
-    """
+    """Monta as seções, o referencial (contexto) e a origem a partir do mapeamento confirmado pelo usuário."""
     buckets: dict[str, list[str]] = {key: [] for key in MAPPABLE_SECTIONS}
     for idx, seg in enumerate(segments):
         role = user_mapping.get(str(idx)) or seg.get("sugerido")
@@ -1450,44 +922,3 @@ def assemble_sections_from_mapping(
         "referencial": referencial,
         "origem_secoes": origem,
     }
-
-
-def report_to_markdown(payload: dict[str, Any]) -> str:
-    if payload["tipo_resultado"] == "comparacao":
-        base = payload["analise_base"]["painel_geral"]
-        revised = payload["analise_revisada"]["painel_geral"]
-        comparativo = payload["comparativo"]
-        direction = "evolução" if comparativo["delta_igc"] >= 0 else "queda"
-
-        lines = [
-            "## Diagnóstico CoerencIA (Comparação entre versões)",
-            f"- IGC base: **{base['igc']:.2f}** ({base['classificacao']})",
-            f"- IGC revisada: **{revised['igc']:.2f}** ({revised['classificacao']})",
-            f"- Delta de IGC: **{comparativo['delta_igc']:+.2f}** ({direction})",
-            "",
-            "### Variação por par estratégico",
-        ]
-        for delta in comparativo["deltas_por_par"]:
-            lines.append(f"- {delta['par']}: **{delta['delta']:+.2f}**")
-        return "\n".join(lines)
-
-    analysis = payload["analise"]
-    panel = analysis["painel_geral"]
-    lines = [
-        "## Diagnóstico CoerencIA",
-        f"- IGC: **{panel['igc']:.2f}** - {panel['classificacao']}",
-        f"- Similaridade média: **{panel['similaridade_media']:.2f}**",
-        f"- Rigor: **{panel['nivel_rigor']}**",
-        "",
-        "### Pares avaliados",
-    ]
-    for row in analysis["matriz_similaridade"]:
-        lines.append(f"- {row['par']}: **{row['similaridade']:.2f}** ({row['interpretação']})")
-
-    if analysis["trechos_criticos"]:
-        lines.append("")
-        lines.append("### Alertas críticos")
-        for critical in analysis["trechos_criticos"][:3]:
-            lines.append(f"- {critical['sugestao']}")
-
-    return "\n".join(lines)
