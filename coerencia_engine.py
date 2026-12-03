@@ -47,9 +47,9 @@ MANDATORY_PAIRS = [
 ]
 
 RIGOR_THRESHOLDS = {
-    "Baixo": {"forte": 0.62, "moderada": 0.44, "critica": 0.42},
+    "Baixo": {"forte": 0.62, "moderada": 0.44, "critica": 0.44},
     "Médio": {"forte": 0.68, "moderada": 0.50, "critica": 0.50},
-    "Alto": {"forte": 0.74, "moderada": 0.56, "critica": 0.58},
+    "Alto": {"forte": 0.74, "moderada": 0.56, "critica": 0.56},
 }
 
 PAIR_CONTEXT: dict[str, dict[str, str]] = {
