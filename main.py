@@ -283,6 +283,9 @@ def _attach_gemini_report(
     additional_info: str = "",
 ) -> None:
     """Anexa o relatório Gemini sem derrubar a análise; falhas vão em result["gemini_erro"]."""
+    if result["painel_geral"]["igc"] is None:
+        result["gemini_erro"] = "Nenhum par de seções pôde ser avaliado; não há resultado para interpretar."
+        return
     try:
         result["gemini_report"] = _call_gemini_report(
             sections, result, rigor, api_key, additional_info

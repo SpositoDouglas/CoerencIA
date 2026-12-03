@@ -821,7 +821,7 @@ function renderResultsPage() {
 
   const panel = r.painel_geral;
   const igc = panel.igc;
-  const color = igc >= 0.70 ? '#4ade80' : igc >= 0.50 ? '#facc15' : '#f87171';
+  const color = igc === null ? '#9ca3af' : igc >= 0.70 ? '#4ade80' : igc >= 0.50 ? '#facc15' : '#f87171';
 
   const evaluated = panel.pares_avaliados ?? r.matriz_similaridade?.length ?? '—';
   const total = panel.pares_totais ?? 5;
@@ -930,7 +930,7 @@ function renderResultsPage() {
       ${renderHeader()}
       ${metaHeaderHtml}
       <div class="igc-card">
-        <div class="igc-number" style="color:${color}">${igc.toFixed(2)}</div>
+        <div class="igc-number" style="color:${color}">${igc === null ? '—' : igc.toFixed(2)}</div>
         <div class="igc-class">${panel.classificacao}</div>
         <div class="igc-bar-track"><div class="igc-bar-fill" id="igc-fill" style="width:0%;background:${color}"></div></div>
         <div class="igc-meta">Índice Global de Coerência (IGC) &nbsp;·&nbsp; Rigor: ${panel.nivel_rigor} &nbsp;·&nbsp; abrangência: ${evaluated}/${total} pares válidos</div>
@@ -992,7 +992,7 @@ function attachHandlers() {
   // IGC bar animation
   const fill = document.getElementById('igc-fill');
   if (fill && state.results) {
-    requestAnimationFrame(() => { fill.style.width = Math.round(state.results.painel_geral.igc * 100) + '%'; });
+    requestAnimationFrame(() => { fill.style.width = Math.round((state.results.painel_geral.igc ?? 0) * 100) + '%'; });
   }
 }
 

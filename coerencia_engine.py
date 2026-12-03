@@ -422,12 +422,12 @@ def analyze_sections(
 
     scores = [row["similaridade"] for row in matrix_rows]
     similarity_mean = float(np.mean(scores)) if scores else 0.0
-    igc = similarity_mean
-    classification = _igc_classification(igc)
+    igc = similarity_mean if scores else None  # sem pares não há índice a calcular
+    classification = _igc_classification(igc) if scores else "Avaliação impossível: nenhum par possui as duas seções"
 
     return {
         "painel_geral": {
-            "igc": round(igc, 4),
+            "igc": round(igc, 4) if igc is not None else None,
             "similaridade_media": round(similarity_mean, 4),
             "classificacao": classification,
             "pares_avaliados": len(matrix_rows),
