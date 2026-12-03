@@ -500,7 +500,7 @@ def propose_section_mapping_with_ai(
     segments: list[dict], api_key: str | None = None
 ) -> list[dict]:
     """Use Gemini to propose section classification for each detected segment."""
-    resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    resolved_key = api_key  # a rota decide o uso da IA; sem chave explícita, só regras locais
     if not resolved_key or not segments:
         return segments
 
@@ -654,7 +654,7 @@ def extract_document_metadata(text: str, api_key: str | None = None) -> dict[str
     """Extrai título e autores do preâmbulo: heurística local, refinada por IA quando há chave."""
     heuristic = _metadata_heuristic(text)
 
-    resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    resolved_key = api_key  # a rota decide o uso da IA; sem chave explícita, só regras locais
     if not resolved_key:
         return heuristic
 
@@ -851,7 +851,7 @@ def analyze_intro_elements(intro_text: str, api_key: str | None = None) -> list[
 
     heuristic = _intro_elements_heuristic(intro_text)
 
-    resolved_key = api_key or os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+    resolved_key = api_key  # a rota decide o uso da IA; sem chave explícita, só regras locais
     if not resolved_key:
         return heuristic
 

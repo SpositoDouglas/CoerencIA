@@ -6,3 +6,4 @@ numpy>=1.26.4
 sentence-transformers>=3.0.1
 docling>=2.0.0
 python-multipart>=0.0.9
+pytest>=8.0
