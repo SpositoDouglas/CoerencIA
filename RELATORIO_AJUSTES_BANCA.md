@@ -100,16 +100,14 @@
 - Observações para o artigo: quando o TCC não tem seção de Objetivos e eles são identificados na Introdução, o par Introdução ↔ Objetivos é exibido, mas não compõe o IGC, porque compararia a Introdução com um trecho dela mesma. Nesse caso, o IGC é a média de até 4 pares. A expressão "pares avaliados" no painel e no artigo passa a significar "pares que entram no IGC".
 
 ## Etapa 6: experimentos
-- Situação: em andamento (preparação concluída; aguardando os PDFs e o critério de escolha dos TCCs)
-- Critério de escolha dos TCCs: (pendente)
-- O que foi feito: criadas as pastas `experimentos/tccs/` (fora do git, pelo `.gitignore`), `experimentos/scripts/` e `experimentos/resultados/`. Os scripts reutilizam as funções do sistema, sem reimplementar a lógica: `convert_document_to_markdown`, `_clean_docling_markdown`, `detect_document_segments`, `propose_section_mapping_with_ai`, `analyze_intro_elements`, `assemble_sections_from_mapping`, `analyze_sections`, `_section_embeddings` e `main._attach_gemini_report`. Todas as análises usam o rigor Médio.
-  - `preparar.py`: converte cada PDF e gera `mapeamento_<tcc>_sugerido.json` (sugestão automática, não é editada), `mapeamento_<tcc>.json` (para o Douglas conferir e marcar `"confirmado": true`) e `segmentacao_<tcc>.csv` (6k). O texto extraído fica em `experimentos/tccs/<tcc>.segmentos.json`, fora do git.
-  - `analisar.py`: 6h (modo local e, com chave de API, com o Gemini) e 6i (`--troca ALVO DOADOR`).
-  - `linha_base.py`: 6j. `acerto_segmentacao.py`: 6k.
-  - Os scripts foram testados de ponta a ponta com dois documentos fictícios, sem chave de API. Os arquivos desse teste foram apagados e nenhum número dele entra neste relatório.
-- Tempos: o sistema não registra tempos. Os tempos de conversão (Docling), de análise SBERT e do Gemini são medidos pelo `analisar.py` e pelo `preparar.py` com `time.perf_counter`, e o modelo é carregado antes da medição. Ficam no campo `tempos_experimento_s` de cada JSON.
-- Observação sobre o modo com IA: com o mesmo mapeamento confirmado, o IGC e as similaridades são iguais nos dois modos, porque o Gemini não participa do cálculo SBERT. A diferença entre as execuções é o relatório interpretativo do Gemini. A IA também influencia a sugestão de mapeamento e a identificação dos elementos da Introdução, e isso é medido na 6k. Quando o Gemini não classifica um trecho, a sugestão "com IA" mantém a sugestão das regras locais, como no sistema.
+- Situação: substituída. Os experimentos passaram a seguir um novo roteiro, com TCCs anonimizados (códigos TCC A a TCC E) e todas as medições sem o Gemini. Os resultados ficam em `experimentos/RELATORIO_EXPERIMENTOS.md`, e não neste arquivo.
+- O que foi feito antes da troca de roteiro: os scripts de `experimentos/scripts/` foram escritos e testados com documentos fictícios, e uma primeira preparação (conversão e sugestão de mapeamento) foi rodada com os TCCs. Nenhuma análise de TCC real foi feita, e nenhum número dessa preparação é usado.
+- Envio ao Gemini: na primeira preparação, seguindo o roteiro anterior, que pedia a execução com IA quando houvesse chave, a sugestão de mapeamento e a identificação dos elementos da Introdução foram feitas também com o Gemini. Por isso, trechos de 8 TCCs (os 5 usados e 3 descartados) foram enviados ao Google pela API. O novo roteiro proíbe o uso de IA nas medições, e todo o material dessa preparação foi movido para `experimentos/privado/` (fora do git) e não é usado.
+- Correções no sistema feitas durante os experimentos, com a autorização do Douglas:
+  - Extração de título e autores (`coerencia_engine.py`): a linha de autores com número de afiliação ("Nome 1 , Outro 1") ia para o título, e nenhum autor era encontrado. Agora as marcas de afiliação (1 ou 2 dígitos, sobrescritos ou `*`) são removidas antes de reconhecer os nomes. Teste novo: `tests/test_metadados_autores.py` (6 casos). Testes: 62 passaram. Título e autores não entram no cálculo do IGC.
+  - Etiqueta "fora do IGC" (`static/style.css`): não quebra mais em duas linhas. O `static/index.html` passou a carregar `style.css?v=4` e `app.js?v=4`, para o navegador não usar versões antigas do cache.
 
 ## Resultados dos experimentos
 
 ## Pendências e problemas
+- Trechos de 8 TCCs foram enviados ao Gemini na primeira preparação dos experimentos (ver Etapa 6). O envio não pode ser desfeito.

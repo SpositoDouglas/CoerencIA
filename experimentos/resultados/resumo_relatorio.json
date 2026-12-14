@@ -1,0 +1,61 @@
+{
+  "segmentacao": {
+    "sugestoes_mantidas": 38,
+    "segmentos": 38,
+    "elementos_encontrados": 32,
+    "elementos_usados": 9,
+    "taxa_acerto": 1.0
+  },
+  "cobertura": {
+    "introducao": {
+      "n": 5,
+      "media": 0.1734,
+      "minimo": 0.129,
+      "maximo": 0.2437
+    },
+    "objetivos": {
+      "n": 5,
+      "media": 1.0,
+      "minimo": 1.0,
+      "maximo": 1.0
+    },
+    "metodologia": {
+      "n": 5,
+      "media": 0.1013,
+      "minimo": 0.0496,
+      "maximo": 0.181
+    },
+    "resultados": {
+      "n": 5,
+      "media": 0.0542,
+      "minimo": 0.0377,
+      "maximo": 0.0916
+    },
+    "conclusao": {
+      "n": 5,
+      "media": 0.271,
+      "minimo": 0.178,
+      "maximo": 0.4421
+    },
+    "problema": {
+      "n": 2,
+      "media": 1.0,
+      "minimo": 1.0,
+      "maximo": 1.0
+    }
+  },
+  "troca_conclusao": {
+    "combinacoes": 20,
+    "igc_original_media": 0.7126,
+    "igc_troca_media": 0.6311,
+    "queda_igc_media": 0.0815,
+    "trocas_com_queda_do_igc": 19,
+    "trocas_com_mudanca_de_classificacao": 8,
+    "prob_conc_n": 8,
+    "prob_conc_queda_media": 0.271,
+    "res_conc_n": 20,
+    "res_conc_queda_media": 0.183,
+    "trocas_com_trechos_criticos": 8,
+    "trechos_criticos_originais": 0
+  }
+}
