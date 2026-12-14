@@ -1,0 +1,6 @@
+codigo,igc,classificacao_baixo,classificacao_medio,classificacao_alto,igc_igual_nos_tres_niveis,similaridades_iguais_nos_tres_niveis
+TCC A,0.7671,Boa coerência estrutural,Boa coerência estrutural,Boa coerência estrutural,sim,sim
+TCC B,0.6435,Boa coerência estrutural,Coerência moderada,Coerência moderada,sim,sim
+TCC C,0.7301,Boa coerência estrutural,Boa coerência estrutural,Coerência moderada,sim,sim
+TCC D,0.668,Boa coerência estrutural,Coerência moderada,Coerência moderada,sim,sim
+TCC E,0.7545,Boa coerência estrutural,Boa coerência estrutural,Boa coerência estrutural,sim,sim

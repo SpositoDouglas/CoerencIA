@@ -139,7 +139,7 @@ function renderHeader() {
   return `
     <div class="header">
       <h1>CoerencIA</h1>
-      <p>Análise automatizada de coerência estrutural em trabalhos acadêmicos</p>
+      <p>Indicador de alinhamento entre seções de Trabalhos de Conclusão de Curso</p>
     </div>`;
 }
 
@@ -165,7 +165,10 @@ function renderAIDecisionPage() {
           <button class="ai-choice-card ${!canUseAI ? 'disabled' : ''}" id="btn-use-ai" ${!canUseAI ? 'disabled' : ''}>
             <div class="ai-choice-title">Sim, usar IA</div>
             <div class="ai-choice-desc">SBERT + Gemini. Refina a identificação de elementos da Introdução e gera diagnóstico textual por par estratégico.</div>
-            ${!canUseAI ? '<div class="ai-choice-unavail">Chave não configurada no servidor</div>' : ''}
+            ${!canUseAI ? '<div class="ai-choice-unavail">Chave não configurada no servidor</div>' : `
+            <div class="partial-notice" id="aviso-gemini" style="margin:0.75rem 0 0">
+              Ao ativar esta opção, trechos do documento, incluindo o título e o nome dos autores, são enviados ao Google pela API do Gemini. Se a chave de API for da cota gratuita, o Google pode usar esse conteúdo para aprimorar seus produtos. Para trabalhos inéditos ou confidenciais, use a opção apenas SBERT.
+            </div>`}
           </button>
           <button class="ai-choice-card" id="btn-no-ai">
             <div class="ai-choice-title">Não, apenas SBERT</div>
@@ -821,15 +824,17 @@ function renderResultsPage() {
 
   const panel = r.painel_geral;
   const igc = panel.igc;
-  const color = igc === null ? '#9ca3af' : igc >= 0.70 ? '#4ade80' : igc >= 0.50 ? '#facc15' : '#f87171';
+  // Mesmos limites que o backend usou para classificar o IGC no nível de rigor escolhido.
+  const lim = panel.limiares;
+  const color = igc === null ? '#9ca3af' : igc >= lim.forte ? '#4ade80' : igc >= lim.moderada ? '#facc15' : '#f87171';
 
   const evaluated = panel.pares_avaliados ?? r.matriz_similaridade?.length ?? '—';
   const total = panel.pares_totais ?? 5;
   const partialHtml = evaluated < total ? `
     <div class="partial-notice">
-      <strong>${evaluated} de ${total} pares estratégicos avaliados.</strong>
-      O IGC reflete apenas os pares com ambas as seções presentes.
-      Pares com seção ausente foram excluídos do cálculo — ausência de seção indica informação insuficiente, não baixa coerência.
+      <strong>${evaluated} de ${total} pares estratégicos entram no IGC.</strong>
+      ${panel.pares_ignorados ? 'Pares com seção ausente foram excluídos do cálculo — ausência de seção indica informação insuficiente, não baixa coerência.' : ''}
+      ${panel.pares_fora_do_igc ? 'Pares marcados como fora do IGC aparecem na matriz, mas não entram na média. O motivo está abaixo de cada um.' : ''}
     </div>` : '';
 
   const docInfoHtml = r.arquivo ? `
@@ -892,12 +897,13 @@ function renderResultsPage() {
     const badgeCls = rw.faixa === 'Verde' ? 'badge-green' : rw.faixa === 'Amarelo' ? 'badge-yellow' : 'badge-red';
     const scoreColor = rw.faixa === 'Verde' ? '#4ade80' : rw.faixa === 'Amarelo' ? '#facc15' : '#f87171';
     const expl = rw.explicacao ? `<tr><td colspan="3" class="pair-explanation">${escHtml(rw.explicacao)}</td></tr>` : '';
+    const foraIgc = rw.fora_do_igc ? `<tr><td colspan="3"><div class="partial-notice" style="margin:0">${escHtml(rw.aviso_igc)}</div></td></tr>` : '';
     return `
       <tr>
-        <td>${rw.par}</td>
+        <td>${rw.par}${rw.fora_do_igc ? ' <span class="insuf-tag">fora do IGC</span>' : ''}</td>
         <td style="font-weight:700;font-variant-numeric:tabular-nums;color:${scoreColor}">${rw.similaridade.toFixed(2)}</td>
         <td><span class="badge ${badgeCls}">${rw['interpretação']}</span></td>
-      </tr>${expl}`;
+      </tr>${foraIgc}${expl}`;
   }).join('');
 
   const skippedHtml = (r.pares_nao_avaliados || []).length > 0 ? `

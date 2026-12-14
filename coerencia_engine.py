@@ -259,16 +259,112 @@ def _clean_docling_markdown(text: str) -> str:
 def _resolve_model_name(config: AnalysisConfig) -> str:
     if config.modelo_semantico == "Modelo Customizado" and config.modelo_customizado:
         return config.modelo_customizado
-    return "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    return DEFAULT_MODEL
+
+
+# Revisão fixa do modelo padrão, para que os resultados não mudem com atualizações no Hugging Face.
+DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_MODEL_REVISION = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
 
 
 @lru_cache(maxsize=3)
 def _load_model(model_name: str) -> Any:
+    if model_name == DEFAULT_MODEL:
+        return SentenceTransformer(model_name, revision=DEFAULT_MODEL_REVISION)
     return SentenceTransformer(model_name)
 
 
 def _to_embeddings(model: Any, texts: list[str]) -> np.ndarray:
     return model.encode(texts, normalize_embeddings=True, convert_to_numpy=True)
+
+
+# Limite de tokens por bloco: o max_seq_length do modelo menos os dois tokens especiais
+# de início e fim que o tokenizador acrescenta a cada texto.
+_TOKENS_ESPECIAIS = 2
+
+
+def _count_tokens(tokenizer: Any, text: str) -> int:
+    if tokenizer is None:
+        return len(text.split())
+    return len(tokenizer.tokenize(text))
+
+
+def _split_into_blocks(text: str, tokenizer: Any, limit: int) -> list[tuple[str, int]]:
+    """Divide o texto em blocos de até `limit` tokens, sem cortar frases quando possível.
+
+    Frases são agrupadas em ordem até o limite. Uma frase maior que o limite é dividida
+    por palavras. Devolve pares (bloco, número de tokens).
+    """
+    sentences = [s.strip() for s in re.split(r"(?<=[\.!?])\s+|\n+", text) if s.strip()]
+    blocks: list[tuple[str, int]] = []
+    current: list[str] = []
+    current_tokens = 0
+
+    def _close() -> None:
+        nonlocal current, current_tokens
+        if current:
+            blocks.append((" ".join(current), current_tokens))
+        current, current_tokens = [], 0
+
+    for sentence in sentences:
+        n = _count_tokens(tokenizer, sentence)
+        if n > limit:
+            _close()
+            for word in sentence.split():
+                w = _count_tokens(tokenizer, word)
+                if current and current_tokens + w > limit:
+                    _close()
+                current.append(word)
+                current_tokens += w
+            _close()
+            continue
+        if current and current_tokens + n > limit:
+            _close()
+        current.append(sentence)
+        current_tokens += n
+    _close()
+    return blocks
+
+
+def _section_embeddings(model: Any, texts: list[str]) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Gera um vetor por seção a partir de todos os seus blocos.
+
+    Cada seção é dividida em blocos que cabem no limite do modelo. O vetor da seção é a
+    média dos vetores dos blocos, ponderada pelo número de tokens de cada bloco, e depois
+    normalizada. Devolve também a cobertura de cada seção: total de tokens, número de
+    blocos e a proporção que entraria no cálculo se a seção fosse enviada inteira ao modelo.
+    """
+    tokenizer = getattr(model, "tokenizer", None)
+    max_len = getattr(model, "max_seq_length", None) or 128
+    limit = max(1, max_len - _TOKENS_ESPECIAIS)
+
+    all_blocks: list[str] = []
+    spans: list[tuple[int, int, list[int]]] = []
+    coverage: list[dict[str, Any]] = []
+    for text in texts:
+        blocks = _split_into_blocks(text, tokenizer, limit) if text.strip() else []
+        if not blocks:
+            blocks = [(text, 0)]
+        start = len(all_blocks)
+        all_blocks.extend(b for b, _ in blocks)
+        weights = [n for _, n in blocks]
+        spans.append((start, len(all_blocks), weights))
+        total = sum(weights)
+        coverage.append({
+            "tokens": total,
+            "blocos": len(blocks) if total else 0,
+            "proporcao_sem_blocos": round(min(1.0, limit / total), 4) if total else 0.0,
+        })
+
+    block_vectors = _to_embeddings(model, all_blocks)
+    vectors = []
+    for start, end, weights in spans:
+        chunk = np.asarray(block_vectors[start:end], dtype=float)
+        w = np.asarray(weights, dtype=float)
+        vec = np.average(chunk, axis=0, weights=w) if w.sum() > 0 else chunk.mean(axis=0)
+        norm = np.linalg.norm(vec)
+        vectors.append(vec / norm if norm > 0 else vec)
+    return np.vstack(vectors), coverage
 
 
 def _cosine_sim(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
@@ -302,12 +398,14 @@ def _semantic_band(score: float, rigor: str) -> tuple[str, str, str]:
     return "Alinhamento fraco", "Vermelho", "coerencia-fraca"
 
 
-def _igc_classification(igc: float) -> str:
-    if igc < 0.50:
-        return "Incoerência significativa"
-    if igc <= 0.70:
+def _igc_classification(igc: float, rigor: str) -> str:
+    """Classifica o IGC com os mesmos limiares que o nível de rigor aplica aos pares."""
+    thresholds = RIGOR_THRESHOLDS.get(rigor, RIGOR_THRESHOLDS["Médio"])
+    if igc >= thresholds["forte"]:
+        return "Boa coerência estrutural"
+    if igc >= thresholds["moderada"]:
         return "Coerência moderada"
-    return "Boa coerência estrutural"
+    return "Incoerência significativa"
 
 
 def _generate_pair_explanation(pair_label: str, score: float, rigor: str) -> str:
@@ -370,8 +468,9 @@ def analyze_sections(
             warnings.append(f"Seção '{SECTION_LABELS[section_key]}' não foi encontrada com clareza no documento.")
 
     section_texts = [sections.get(key, "") or "" for key in SECTIONS_ORDER]
-    embeddings = _to_embeddings(model, section_texts)
+    embeddings, coverage = _section_embeddings(model, section_texts)
     embedding_by_section = {key: embeddings[idx] for idx, key in enumerate(SECTIONS_ORDER)}
+    coverage_by_section = {key: coverage[idx] for idx, key in enumerate(SECTIONS_ORDER) if section_texts[idx].strip()}
 
     matrix_rows: list[dict[str, Any]] = []
     skipped_pairs: list[dict[str, str]] = []
@@ -394,6 +493,13 @@ def analyze_sections(
         score = _cosine_sim(embedding_by_section[left_key], embedding_by_section[right_key])
         interpretation, color_label, css_class = _semantic_band(score, config.nivel_rigor)
 
+        # Seção extraída da própria Introdução comparada com a Introdução: a similaridade sai
+        # inflada, então o par fica visível na matriz, mas fora da média do IGC.
+        extraida = next(
+            (k for k in (left_key, right_key) if origem_secoes.get(k) == "introducao"), None
+        )
+        fora_do_igc = extraida is not None and "introducao" in (left_key, right_key)
+
         matrix_rows.append(
             {
                 "par": pair_label,
@@ -402,6 +508,12 @@ def analyze_sections(
                 "faixa": color_label,
                 "classe_css": css_class,
                 "explicacao": _generate_pair_explanation(pair_label, score, config.nivel_rigor),
+                "fora_do_igc": fora_do_igc,
+                **({"aviso_igc": (
+                    f"A seção {SECTION_LABELS[extraida]} foi montada com trechos da própria Introdução, "
+                    f"então este par compara a Introdução com um pedaço dela mesma. "
+                    f"A similaridade fica inflada e o par não entra no IGC."
+                )} if fora_do_igc else {}),
             }
         )
 
@@ -420,27 +532,37 @@ def analyze_sections(
                 }
             )
 
-    scores = [row["similaridade"] for row in matrix_rows]
+    scores = [row["similaridade"] for row in matrix_rows if not row["fora_do_igc"]]
+    fora_count = len(matrix_rows) - len(scores)
     similarity_mean = float(np.mean(scores)) if scores else 0.0
-    igc = similarity_mean if scores else None  # sem pares não há índice a calcular
-    classification = _igc_classification(igc) if scores else "Avaliação impossível: nenhum par possui as duas seções"
+    # Sem pares não há índice a calcular. O IGC é arredondado antes da classificação para que
+    # o valor exibido, a classificação e a cor do painel usem o mesmo número.
+    igc = round(similarity_mean, 4) if scores else None
+    classification = (
+        _igc_classification(igc, config.nivel_rigor) if scores
+        else "Avaliação impossível: nenhum par pode entrar no IGC" if matrix_rows
+        else "Avaliação impossível: nenhum par possui as duas seções"
+    )
 
     return {
         "painel_geral": {
-            "igc": round(igc, 4) if igc is not None else None,
+            "igc": igc,
             "similaridade_media": round(similarity_mean, 4),
             "classificacao": classification,
-            "pares_avaliados": len(matrix_rows),
+            "pares_avaliados": len(scores),  # pares que entram no IGC
             "pares_ignorados": len(skipped_pairs),
+            "pares_fora_do_igc": fora_count,
             "pares_totais": len(MANDATORY_PAIRS),
             "modo_analise": config.modo_analise,
             "modelo_semantico": config.modelo_semantico,
             "nivel_rigor": config.nivel_rigor,
+            "limiares": {"forte": rigor_cfg["forte"], "moderada": rigor_cfg["moderada"]},
             "modelo_embedding": model_name,
         },
         "matriz_similaridade": matrix_rows,
         "pares_nao_avaliados": skipped_pairs,
         "trechos_criticos": critical_rows,
+        "cobertura_secoes": coverage_by_section,
         "secoes_extraidas": sections,
         "referencial": referencial,
         "origem_secoes": origem_secoes,
@@ -593,8 +715,19 @@ def _classify_preamble_line(line: str) -> str:
     return "text"
 
 
+# Marca de afiliação no fim de um nome: 1 ou 2 dígitos, sobrescritos ou símbolos ("Nome 1", "Nome¹", "Nome*").
+# Números de 3 ou mais dígitos (um ano, por exemplo) não são removidos, e a linha deixa de parecer um nome.
+_AFFILIATION_MARK = re.compile(r"(?:\s*(?<!\d)\d{1,2}(?!\d)|\s*[¹²³⁴⁵⁶⁷⁸⁹⁰*†‡])+\s*$")
+
+
+def _author_fragments(line: str) -> list[str]:
+    """Divide uma linha em possíveis nomes e tira de cada um a marca de afiliação."""
+    fragments = (_AFFILIATION_MARK.sub("", f).strip() for f in re.split(r"[;,/]|\s+e\s+", line))
+    return [f for f in fragments if f]
+
+
 def _looks_like_person_name(fragment: str) -> bool:
-    fragment = fragment.strip()
+    fragment = _AFFILIATION_MARK.sub("", fragment.strip()).strip()
     if not fragment or any(c.isdigit() for c in fragment):
         return False
     tokens = fragment.split()
@@ -622,10 +755,13 @@ def _metadata_heuristic(text: str) -> dict[str, Any]:
     authors: list[str] = []
 
     def _collect_authors(line: str) -> None:
-        for fragment in re.split(r"[;,/]|\s+e\s+", line):
-            fragment = fragment.strip()
+        for fragment in _author_fragments(line):
             if _looks_like_person_name(fragment) and fragment not in authors:
                 authors.append(fragment)
+
+    def _is_author_line(line: str) -> bool:
+        fragments = _author_fragments(line)
+        return bool(fragments) and all(_looks_like_person_name(f) for f in fragments)
 
     title = ""
     title_block: list[str] = []
@@ -635,7 +771,7 @@ def _metadata_heuristic(text: str) -> dict[str, Any]:
         # Dentro do bloco, separa linhas com cara de nome (autores) das de título.
         title_lines: list[str] = []
         for line in title_block:
-            if _looks_like_person_name(line):
+            if _is_author_line(line):
                 _collect_authors(line)
             else:
                 title_lines.append(line)

@@ -1322,6 +1322,7 @@ body {
   vertical-align: middle;
   margin-left: 0.4rem;
   text-transform: none;
+  white-space: nowrap;
   letter-spacing: 0;
 }
 

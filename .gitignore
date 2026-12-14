@@ -11,3 +11,5 @@ __pycache__/
 
 .streamlit/
 .pytest_cache/
+
+experimentos/privado/

@@ -1,0 +1,6 @@
+par,n_entre_tccs,media_entre_tccs,desvio_padrao_entre_tccs,minimo_entre_tccs,maximo_entre_tccs,n_mesmo_tcc,media_mesmo_tcc,minimo_mesmo_tcc,maximo_mesmo_tcc
+Introdução ↔ Objetivos,20,0.481,0.1844,0.1677,0.8261,5,0.7577,0.6777,0.8807
+Objetivos ↔ Metodologia,20,0.4792,0.1535,0.2008,0.7606,5,0.6824,0.6466,0.7293
+Objetivos ↔ Resultados,20,0.4531,0.1643,0.2281,0.7189,5,0.642,0.5491,0.7379
+Problema ↔ Conclusão,8,0.3932,0.1025,0.2295,0.5352,2,0.6642,0.6637,0.6646
+Resultados ↔ Conclusão,20,0.6445,0.1163,0.3984,0.8188,5,0.8275,0.7137,0.8902

@@ -1,0 +1,21 @@
+x,conclusao_de,igc_original,igc_troca,classificacao_troca,prob_conc_antes,prob_conc_depois,res_conc_antes,res_conc_depois,trechos_criticos_antes,trechos_criticos_depois,pares_com_trecho_critico
+TCC A,TCC B,0.7671,0.6866,Boa coerência estrutural,,,0.8902,0.6488,0,0,
+TCC A,TCC C,0.7671,0.7117,Boa coerência estrutural,,,0.8902,0.724,0,0,
+TCC A,TCC D,0.7671,0.7433,Boa coerência estrutural,,,0.8902,0.8188,0,0,
+TCC A,TCC E,0.7671,0.7285,Boa coerência estrutural,,,0.8902,0.7744,0,0,
+TCC B,TCC A,0.6435,0.4796,Incoerência significativa,0.6646,0.3242,0.7137,0.3984,0,2,Problema ↔ Conclusão; Resultados ↔ Conclusão
+TCC B,TCC C,0.6435,0.5785,Coerência moderada,0.6646,0.4762,0.7137,0.6422,0,1,Problema ↔ Conclusão
+TCC B,TCC D,0.6435,0.5164,Coerência moderada,0.6646,0.3781,0.7137,0.492,0,2,Problema ↔ Conclusão; Resultados ↔ Conclusão
+TCC B,TCC E,0.6435,0.5376,Coerência moderada,0.6646,0.4251,0.7137,0.5298,0,1,Problema ↔ Conclusão
+TCC C,TCC A,0.7301,0.5998,Coerência moderada,,,0.8634,0.4726,0,1,Resultados ↔ Conclusão
+TCC C,TCC B,0.7301,0.6382,Coerência moderada,,,0.8634,0.5879,0,0,
+TCC C,TCC D,0.7301,0.6178,Coerência moderada,,,0.8634,0.5266,0,0,
+TCC C,TCC E,0.7301,0.6444,Coerência moderada,,,0.8634,0.6064,0,0,
+TCC D,TCC A,0.668,0.6799,Coerência moderada,,,0.783,0.8187,0,0,
+TCC D,TCC B,0.668,0.6208,Coerência moderada,,,0.783,0.6413,0,0,
+TCC D,TCC C,0.668,0.6417,Coerência moderada,,,0.783,0.704,0,0,
+TCC D,TCC E,0.668,0.656,Coerência moderada,,,0.783,0.7469,0,0,
+TCC E,TCC A,0.7545,0.6809,Boa coerência estrutural,0.6637,0.5352,0.8872,0.7211,0,0,
+TCC E,TCC B,0.7545,0.5994,Coerência moderada,0.6637,0.3058,0.8872,0.6244,0,1,Problema ↔ Conclusão
+TCC E,TCC C,0.7545,0.5981,Coerência moderada,0.6637,0.2295,0.8872,0.6959,0,1,Problema ↔ Conclusão
+TCC E,TCC D,0.7545,0.6636,Coerência moderada,0.6637,0.4714,0.8872,0.7159,0,1,Problema ↔ Conclusão

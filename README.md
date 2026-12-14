@@ -1,6 +1,6 @@
 # CoerencIA
 
-**Avaliação Automatizada de Trabalhos Acadêmicos com NLP — Análise de Coerência entre Seções**
+**Indicador de alinhamento entre seções de Trabalhos de Conclusão de Curso com Processamento de Linguagem Natural**
 
 O sistema detecta automaticamente desalinhamentos semânticos entre seções de TCCs e artigos científicos (Introdução, Problema, Objetivos, Metodologia, Resultados e Conclusão), calculando um **Índice Global de Coerência (IGC)** via embeddings SBERT e gerando sugestões de melhoria.
 
@@ -169,13 +169,13 @@ CoerencIA/
 
 ## Classificação do IGC
 
-| Faixa | Classificação |
-|-------|--------------|
-| ≥ 0.70 | Boa coerência estrutural |
-| 0.50 – 0.69 | Coerência moderada |
-| < 0.50 | Incoerência significativa |
+O IGC usa os mesmos limiares que o **nível de rigor** aplica aos pares:
 
-> Os limiares variam conforme o **nível de rigor** selecionado (Baixo / Médio / Alto).
+| Classificação | Baixo | Médio | Alto |
+|---------------|-------|-------|------|
+| Boa coerência estrutural | ≥ 0.62 | ≥ 0.68 | ≥ 0.74 |
+| Coerência moderada | ≥ 0.44 | ≥ 0.50 | ≥ 0.56 |
+| Incoerência significativa | < 0.44 | < 0.50 | < 0.56 |
 
 ---
 
