@@ -1,69 +1,94 @@
-"""Etapas 6h e 6i: análise de cada TCC com o mapeamento confirmado, no rigor Médio.
+"""Etapa 3: análise de cada TCC pela rota /api/analyze-mapped, sem IA, nos três níveis de rigor.
 
-Uso:
-  python experimentos/scripts/analisar.py                      # 6h: todos os TCCs confirmados, local e com Gemini
-  python experimentos/scripts/analisar.py --troca ALVO DOADOR  # 6i: Conclusão de ALVO trocada pela de DOADOR
+Uso: python experimentos/scripts/analisar.py (depois de confirmar.py)
 
-Saídas em resultados/: analise_<tcc>_local.json, analise_<tcc>_gemini.json (se houver chave)
-e analise_<alvo>_conclusao_de_<doador>.json. Os tempos são medidos por este script.
+Resultados (sem texto dos TCCs): igc_pares.csv e trechos_criticos.csv (rigor Médio), cobertura.csv e igc_rigor.csv.
+Respostas completas e texto dos trechos críticos: privado/analises/ e privado/trechos_criticos.json.
 """
-import argparse
-import copy
-import time
+from comum import PRIVADO, RESULTADOS, engine, cliente, ler_json, salvar_csv, salvar_json, tccs
 
-from comum import RESULTADOS, RIGOR, TCCS, api_key, config, engine, ler_json, montar_secoes, salvar_json, tccs_confirmados
-
-import main  # _attach_gemini_report, o mesmo usado pela rota /api/analyze-mapped
-
-
-def analisar(secoes, montagem):
-    inicio = time.perf_counter()
-    resultado = engine.analyze_sections(
-        secoes, config(), referencial=montagem["referencial"], origem_secoes=montagem["origem_secoes"]
-    )
-    return resultado, time.perf_counter() - inicio
+RIGORES = ["Baixo", "Médio", "Alto"]
+CURTO = {
+    "Introdução ↔ Objetivos": "intro_obj",
+    "Objetivos ↔ Metodologia": "obj_met",
+    "Objetivos ↔ Resultados": "obj_res",
+    "Problema ↔ Conclusão": "prob_conc",
+    "Resultados ↔ Conclusão": "res_conc",
+}
+FAIXA = {"coerencia-forte": "forte", "coerencia-moderada": "moderada", "coerencia-fraca": "fraca"}
 
 
-def rodar_6h(tcc, chave):
-    montagem = montar_secoes(tcc)
-    resultado, tempo_analise = analisar(montagem["sections"], montagem)
-    tempo_conversao = ler_json(TCCS / f"{tcc}.segmentos.json")["tempo_conversao_s"]
-    resultado["tempos_experimento_s"] = {
-        "conversao": tempo_conversao,
-        "analise_sbert": round(tempo_analise, 2),
-        "total": round(tempo_conversao + tempo_analise, 2),
-    }
-    salvar_json(RESULTADOS / f"analise_{tcc}_local.json", resultado)
-    print(f"{tcc} local: IGC {resultado['painel_geral']['igc']} ({resultado['painel_geral']['classificacao']})")
-
-    if chave:
-        com_ia = copy.deepcopy(resultado)
-        inicio = time.perf_counter()
-        main._attach_gemini_report(com_ia, montagem["sections"], RIGOR, chave)
-        tempo_gemini = time.perf_counter() - inicio
-        com_ia["tempos_experimento_s"]["gemini"] = round(tempo_gemini, 2)
-        com_ia["tempos_experimento_s"]["total"] = round(tempo_conversao + tempo_analise + tempo_gemini, 2)
-        salvar_json(RESULTADOS / f"analise_{tcc}_gemini.json", com_ia)
-        print(f"{tcc} gemini: {'relatório gerado' if com_ia.get('gemini_report') else 'erro: ' + str(com_ia.get('gemini_erro'))}")
-
-
-def rodar_6i(alvo, doador):
-    montagem = montar_secoes(alvo)
-    secoes = dict(montagem["sections"], conclusao=montar_secoes(doador)["sections"]["conclusao"])
-    resultado, _ = analisar(secoes, montagem)
-    resultado["experimento"] = {"tcc": alvo, "conclusao_de": doador}
-    salvar_json(RESULTADOS / f"analise_{alvo}_conclusao_de_{doador}.json", resultado)
-    print(f"{alvo} com a Conclusão de {doador}: IGC {resultado['painel_geral']['igc']}")
+def analisar(codigo: str, rigor: str) -> dict:
+    extracao = ler_json(PRIVADO / "extracao" / f"TCC_{codigo}.json")
+    mapa = ler_json(PRIVADO / "mapeamentos" / f"TCC_{codigo}.json")
+    assert mapa["confirmado"]
+    resposta = cliente.post("/api/analyze-mapped", json={
+        "segments": extracao["segments"],
+        "user_mapping": mapa["user_mapping"],
+        "intro_elementos": mapa["intro_elementos"],
+        "rigor": rigor,
+        "use_gemini": False,
+    })
+    resposta.raise_for_status()
+    resultado = resposta.json()
+    assert "gemini_report" not in resultado and "gemini_erro" not in resultado
+    salvar_json(PRIVADO / "analises" / f"TCC_{codigo}_{rigor}.json", resultado)
+    return resultado
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--troca", nargs=2, metavar=("ALVO", "DOADOR"))
-    args = parser.parse_args()
-    engine._load_model(engine.DEFAULT_MODEL)  # carrega antes, para o tempo de análise não incluir a carga do modelo
-    if args.troca:
-        rodar_6i(*args.troca)
+    igc_pares, cobertura, criticos, criticos_texto, igc_rigor = [], [], [], [], []
+    for tcc in tccs():
+        codigo = tcc["codigo"]
+        por_rigor = {rigor: analisar(codigo, rigor) for rigor in RIGORES}
+        medio = por_rigor["Médio"]
+        painel = medio["painel_geral"]
+
+        linha = {
+            "codigo": f"TCC {codigo}",
+            "igc": painel["igc"],
+            "classificacao": painel["classificacao"],
+            "pares_no_igc": painel["pares_avaliados"],
+            "pares_fora_do_igc": painel["pares_fora_do_igc"],
+            "pares_nao_avaliados": painel["pares_ignorados"],
+        }
+        matriz = {r["par"]: r for r in medio["matriz_similaridade"]}
+        for _, _, rotulo in engine.MANDATORY_PAIRS:
+            r = matriz.get(rotulo)
+            linha[f"{CURTO[rotulo]}_similaridade"] = r["similaridade"] if r else ""
+            linha[f"{CURTO[rotulo]}_faixa"] = FAIXA[r["classe_css"]] if r else "não avaliado"
+            linha[f"{CURTO[rotulo]}_fora_do_igc"] = ("sim" if r["fora_do_igc"] else "não") if r else ""
+        igc_pares.append(linha)
+
+        for secao, c in medio["cobertura_secoes"].items():
+            cobertura.append({"codigo": f"TCC {codigo}", "secao": secao, **c})
+
+        for t in medio["trechos_criticos"]:
+            criticos.append({"codigo": f"TCC {codigo}", "par": t["par"], "similaridade_par": t["score_par"],
+                             "similaridade_trecho": t["score_trecho"]})
+            criticos_texto.append({"codigo": codigo, **t})
+
+        similaridades = {
+            rigor: [(r["par"], r["similaridade"]) for r in res["matriz_similaridade"]]
+            for rigor, res in por_rigor.items()
+        }
+        iguais = similaridades["Baixo"] == similaridades["Médio"] == similaridades["Alto"]
+        igc_rigor.append({
+            "codigo": f"TCC {codigo}",
+            "igc": painel["igc"],
+            **{f"classificacao_{r.lower().replace('é', 'e')}": por_rigor[r]["painel_geral"]["classificacao"] for r in RIGORES},
+            "igc_igual_nos_tres_niveis": "sim" if len({por_rigor[r]["painel_geral"]["igc"] for r in RIGORES}) == 1 else "não",
+            "similaridades_iguais_nos_tres_niveis": "sim" if iguais else "não",
+        })
+        print(f"TCC {codigo}: IGC {painel['igc']} ({painel['classificacao']}), "
+              f"{len(medio['trechos_criticos'])} trecho(s) crítico(s), similaridades iguais nos 3 níveis: {iguais}")
+
+    salvar_csv(RESULTADOS / "igc_pares.csv", igc_pares)
+    salvar_csv(RESULTADOS / "cobertura.csv", cobertura)
+    salvar_csv(RESULTADOS / "igc_rigor.csv", igc_rigor)
+    if criticos:
+        salvar_csv(RESULTADOS / "trechos_criticos.csv", criticos)
     else:
-        chave = api_key()
-        for tcc in tccs_confirmados():
-            rodar_6h(tcc, chave)
+        (RESULTADOS / "trechos_criticos.csv").write_text(
+            "codigo,par,similaridade_par,similaridade_trecho\n", encoding="utf-8")
+    salvar_json(PRIVADO / "trechos_criticos.json", criticos_texto)

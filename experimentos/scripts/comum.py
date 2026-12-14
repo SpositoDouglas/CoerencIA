@@ -1,33 +1,43 @@
-"""Caminhos e funções compartilhadas pelos scripts dos experimentos."""
+"""Base dos scripts dos experimentos: caminhos, cliente da API sem Gemini e leitura dos arquivos privados.
+
+Todas as medições rodam sem IA. O main.py executa load_dotenv() ao ser importado, o que traria a
+chave do .env de volta ao processo; por isso a chave é removida depois da importação, e
+genai.Client é substituído por uma função que interrompe o experimento se for chamada.
+"""
+import csv
 import json
 import os
-import re
 import sys
-import unicodedata
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 
-from dotenv import load_dotenv  # noqa: E402
-
-load_dotenv(RAIZ / ".env")
-
 import coerencia_engine as engine  # noqa: E402
+import main  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
 
-TCCS = RAIZ / "experimentos" / "tccs"
-RESULTADOS = RAIZ / "experimentos" / "resultados"
-RIGOR = "Médio"
-CATEGORIAS = [*engine.MAPPABLE_SECTIONS, "ignorar"]
-
-
-def api_key() -> str | None:
-    return os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+for _nome in ("GOOGLE_API_KEY", "GEMINI_API_KEY"):
+    os.environ.pop(_nome, None)
+assert main._get_api_key() is None, "a chave do Gemini continua definida no processo"
 
 
-def slug(nome: str) -> str:
-    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_")
+def _gemini_bloqueado(*_, **__):
+    raise RuntimeError("O Gemini foi chamado durante um experimento sem IA.")
+
+
+engine.genai.Client = _gemini_bloqueado
+
+EXPERIMENTOS = RAIZ / "experimentos"
+PRIVADO = EXPERIMENTOS / "privado"
+RESULTADOS = EXPERIMENTOS / "resultados"
+cliente = TestClient(main.app)
+
+
+def tccs() -> list[dict]:
+    """Linhas de privado/mapa.csv (codigo, arquivo, autor, orientador, titulo)."""
+    with open(PRIVADO / "mapa.csv", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
 
 
 def ler_json(caminho: Path):
@@ -35,25 +45,12 @@ def ler_json(caminho: Path):
 
 
 def salvar_json(caminho: Path, dados) -> None:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
     caminho.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def tccs_confirmados() -> list[str]:
-    """TCCs cujo mapeamento já foi conferido pelo Douglas ("confirmado": true)."""
-    return sorted(
-        p.stem.removeprefix("mapeamento_")
-        for p in RESULTADOS.glob("mapeamento_*.json")
-        if not p.stem.endswith("_sugerido") and ler_json(p).get("confirmado")
-    )
-
-
-def montar_secoes(tcc: str) -> dict:
-    """Monta as seções com o mapeamento confirmado, pela mesma função usada na rota /api/analyze-mapped."""
-    cache = ler_json(TCCS / f"{tcc}.segmentos.json")
-    mapa = ler_json(RESULTADOS / f"mapeamento_{tcc}.json")
-    user_mapping = {str(s["indice"]): s["categoria"] for s in mapa["segmentos"]}
-    return engine.assemble_sections_from_mapping(cache["segments"], user_mapping, mapa["intro_elementos"])
-
-
-def config() -> engine.AnalysisConfig:
-    return engine.AnalysisConfig("Análise detalhada", "Sentence-BERT padrão", RIGOR)
+def salvar_csv(caminho: Path, linhas: list[dict]) -> None:
+    with open(caminho, "w", newline="", encoding="utf-8") as f:
+        escritor = csv.DictWriter(f, fieldnames=list(linhas[0]))
+        escritor.writeheader()
+        escritor.writerows(linhas)
