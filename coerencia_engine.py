@@ -398,12 +398,14 @@ def _semantic_band(score: float, rigor: str) -> tuple[str, str, str]:
     return "Alinhamento fraco", "Vermelho", "coerencia-fraca"
 
 
-def _igc_classification(igc: float) -> str:
-    if igc < 0.50:
-        return "Incoerência significativa"
-    if igc <= 0.70:
+def _igc_classification(igc: float, rigor: str) -> str:
+    """Classifica o IGC com os mesmos limiares que o nível de rigor aplica aos pares."""
+    thresholds = RIGOR_THRESHOLDS.get(rigor, RIGOR_THRESHOLDS["Médio"])
+    if igc >= thresholds["forte"]:
+        return "Boa coerência estrutural"
+    if igc >= thresholds["moderada"]:
         return "Coerência moderada"
-    return "Boa coerência estrutural"
+    return "Incoerência significativa"
 
 
 def _generate_pair_explanation(pair_label: str, score: float, rigor: str) -> str:
@@ -519,12 +521,17 @@ def analyze_sections(
 
     scores = [row["similaridade"] for row in matrix_rows]
     similarity_mean = float(np.mean(scores)) if scores else 0.0
-    igc = similarity_mean if scores else None  # sem pares não há índice a calcular
-    classification = _igc_classification(igc) if scores else "Avaliação impossível: nenhum par possui as duas seções"
+    # Sem pares não há índice a calcular. O IGC é arredondado antes da classificação para que
+    # o valor exibido, a classificação e a cor do painel usem o mesmo número.
+    igc = round(similarity_mean, 4) if scores else None
+    classification = (
+        _igc_classification(igc, config.nivel_rigor) if scores
+        else "Avaliação impossível: nenhum par possui as duas seções"
+    )
 
     return {
         "painel_geral": {
-            "igc": round(igc, 4) if igc is not None else None,
+            "igc": igc,
             "similaridade_media": round(similarity_mean, 4),
             "classificacao": classification,
             "pares_avaliados": len(matrix_rows),
@@ -533,6 +540,7 @@ def analyze_sections(
             "modo_analise": config.modo_analise,
             "modelo_semantico": config.modelo_semantico,
             "nivel_rigor": config.nivel_rigor,
+            "limiares": {"forte": rigor_cfg["forte"], "moderada": rigor_cfg["moderada"]},
             "modelo_embedding": model_name,
         },
         "matriz_similaridade": matrix_rows,

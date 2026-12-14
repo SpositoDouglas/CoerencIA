@@ -169,13 +169,13 @@ CoerencIA/
 
 ## Classificação do IGC
 
-| Faixa | Classificação |
-|-------|--------------|
-| ≥ 0.70 | Boa coerência estrutural |
-| 0.50 – 0.69 | Coerência moderada |
-| < 0.50 | Incoerência significativa |
+O IGC usa os mesmos limiares que o **nível de rigor** aplica aos pares:
 
-> Os limiares variam conforme o **nível de rigor** selecionado (Baixo / Médio / Alto).
+| Classificação | Baixo | Médio | Alto |
+|---------------|-------|-------|------|
+| Boa coerência estrutural | ≥ 0.62 | ≥ 0.68 | ≥ 0.74 |
+| Coerência moderada | ≥ 0.44 | ≥ 0.50 | ≥ 0.56 |
+| Incoerência significativa | < 0.44 | < 0.50 | < 0.56 |
 
 ---
 

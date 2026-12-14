@@ -64,6 +64,27 @@
 - Print da tela: `experimentos/resultados/aviso_gemini.png` (1280×900, capturado com o Firefox em modo headless e o servidor rodando localmente). Pode substituir a Figura 3a do artigo.
 - Observações para o artigo: a interface agora informa o envio ao Google no momento da escolha, coerente com o que o artigo já descreve sobre os termos da API do Gemini.
 
+## Etapa 4: faixas do IGC conforme o rigor (item d)
+- Situação: concluída
+- Decisão do Douglas: opção 1, classificar o IGC com os mesmos limiares do nível de rigor escolhido.
+- O que foi feito:
+  - `_igc_classification` passou a receber o nível de rigor. IGC ≥ `forte` resulta em "Boa coerência estrutural", IGC ≥ `moderada` em "Coerência moderada", e abaixo disso em "Incoerência significativa". Os limiares são os de `RIGOR_THRESHOLDS`, sem alteração de valores.
+  - O `painel_geral` ganhou o campo `limiares` (`forte` e `moderada` do rigor usado). A cor do número e da barra do IGC na interface passou a usar esses limites, sem valores fixos no JavaScript.
+  - O IGC é arredondado para 4 casas antes de ser classificado, para que o valor exibido, a classificação e a cor usem o mesmo número.
+  - Corrigida uma inconsistência que existia antes: um IGC de exatamente 0,70 era classificado como "Coerência moderada" no backend (`<= 0.70`), mas pintado de verde na interface (`>= 0.70`).
+  - A interface não tinha legenda com as faixas fixas. A tabela fixa estava só no `README.md`, que foi atualizado.
+- Arquivos alterados: `coerencia_engine.py`, `static/app.js`, `README.md`, `tests/test_igc_rigor.py` (novo)
+- Testes: 50 passaram (25 novos em `tests/test_igc_rigor.py`: classificação nos limites exatos de cada faixa nos três níveis de rigor; o mesmo IGC de 0,70 é "Boa" no rigor Médio e "Moderada" no Alto; cor do painel gerada pelo JavaScript real, via Node.js, nos mesmos limites)
+- Observações para o artigo: as faixas do IGC agora são as mesmas dos pares, conforme o rigor:
+
+| Classificação do IGC | Baixo | Médio | Alto |
+|---|---|---|---|
+| Boa coerência estrutural | ≥ 0,62 | ≥ 0,68 | ≥ 0,74 |
+| Coerência moderada | ≥ 0,44 | ≥ 0,50 | ≥ 0,56 |
+| Incoerência significativa | < 0,44 | < 0,50 | < 0,56 |
+
+  Antes eram fixas: < 0,50; de 0,50 a 0,70; > 0,70. No rigor Médio, usado nos experimentos, a única mudança é o limite de "Boa coerência estrutural", que passa de "maior que 0,70" para "maior ou igual a 0,68". Se o artigo cita a classificação do IGC da demonstração atual, ela deve ser conferida com os números novos da Etapa 7h.
+
 ## Resultados dos experimentos
 
 ## Pendências e problemas

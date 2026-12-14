@@ -824,7 +824,9 @@ function renderResultsPage() {
 
   const panel = r.painel_geral;
   const igc = panel.igc;
-  const color = igc === null ? '#9ca3af' : igc >= 0.70 ? '#4ade80' : igc >= 0.50 ? '#facc15' : '#f87171';
+  // Mesmos limites que o backend usou para classificar o IGC no nível de rigor escolhido.
+  const lim = panel.limiares;
+  const color = igc === null ? '#9ca3af' : igc >= lim.forte ? '#4ade80' : igc >= lim.moderada ? '#facc15' : '#f87171';
 
   const evaluated = panel.pares_avaliados ?? r.matriz_similaridade?.length ?? '—';
   const total = panel.pares_totais ?? 5;
