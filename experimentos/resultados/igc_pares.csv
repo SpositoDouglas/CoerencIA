@@ -1,0 +1,6 @@
+codigo,igc,classificacao,pares_no_igc,pares_fora_do_igc,pares_nao_avaliados,intro_obj_similaridade,intro_obj_faixa,intro_obj_fora_do_igc,obj_met_similaridade,obj_met_faixa,obj_met_fora_do_igc,obj_res_similaridade,obj_res_faixa,obj_res_fora_do_igc,prob_conc_similaridade,prob_conc_faixa,prob_conc_fora_do_igc,res_conc_similaridade,res_conc_faixa,res_conc_fora_do_igc
+TCC A,0.7671,Boa coerência estrutural,3,1,1,0.8807,forte,sim,0.696,forte,não,0.7151,forte,não,,não avaliado,,0.8902,forte,não
+TCC B,0.6435,Coerência moderada,4,1,0,0.6777,moderada,sim,0.6466,moderada,não,0.5491,moderada,não,0.6646,moderada,não,0.7137,forte,não
+TCC C,0.7301,Boa coerência estrutural,3,1,1,0.7494,forte,sim,0.6826,forte,não,0.6442,moderada,não,,não avaliado,,0.8634,forte,não
+TCC D,0.668,Coerência moderada,3,1,1,0.7233,forte,sim,0.6576,moderada,não,0.5635,moderada,não,,não avaliado,,0.783,forte,não
+TCC E,0.7545,Boa coerência estrutural,4,1,0,0.7576,forte,sim,0.7293,forte,não,0.7379,forte,não,0.6637,moderada,não,0.8872,forte,não
