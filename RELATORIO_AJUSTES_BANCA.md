@@ -27,6 +27,29 @@
 
   **Proporção que entrava no cálculo antes da mudança.** Para cada seção preenchida, o resultado traz `cobertura_secoes` com `tokens` (total de tokens da seção), `blocos` (número de blocos) e `proporcao_sem_blocos` = mín(1; 126 / tokens). Este último é a fração da seção que o modelo lia antes desta mudança. Por exemplo, uma seção de 1.260 tokens tem `proporcao_sem_blocos` = 0,10: antes, só 10% dela influenciava a similaridade. Os valores dos TCCs reais estão na Etapa 7h.
 
+## Etapa 2: versões exatas (item a)
+- Situação: concluída
+- Decisão do Douglas: fixar a revisão `e8f8c211226b894fcb81acc59f3b34ba3efd5f42` em `_load_model`, apenas para o modelo padrão. O "Modelo Customizado" continua sem revisão fixa.
+- O que foi feito: no `requirements.txt`, cada `>=` foi trocado pela versão exata instalada (`==`), conforme o `pip freeze` de `experimentos/ambiente.txt`. Só as dependências diretas já listadas foram fixadas; o extra `uvicorn[standard]` foi mantido. `pip install --dry-run -r requirements.txt` confirmou que o ambiente atual já atende todas as versões. A revisão do modelo no cache local do Hugging Face (`refs/main`) é `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, a mesma citada no artigo (`e8f8c211`). Essa revisão foi fixada no código: as constantes `DEFAULT_MODEL` e `DEFAULT_MODEL_REVISION` foram criadas em `coerencia_engine.py`, e `_load_model` passa `revision=DEFAULT_MODEL_REVISION` a `SentenceTransformer` quando o modelo é o padrão. O carregamento real, sem rede e a partir do cache, funcionou com a revisão fixa.
+- Arquivos alterados: `requirements.txt`, `coerencia_engine.py`, `tests/test_revisao_modelo.py` (novo)
+- Testes: 24 passaram (2 novos em `tests/test_revisao_modelo.py`: o modelo padrão recebe a revisão fixa; o modelo customizado não recebe revisão)
+- Observações para o artigo: a revisão do modelo agora está fixa no código, então o artigo pode dizer que a demonstração usa sempre a revisão e8f8c211. Tabela para o Quadro 1. As versões de transformers e torch não estão no `requirements.txt` (são dependências indiretas do sentence-transformers), mas foram as usadas na demonstração.
+
+| Biblioteca | Versão |
+|---|---|
+| Python | 3.14.10 |
+| sentence-transformers | 5.5.1 |
+| transformers | 5.10.2 |
+| torch | 2.12.0 (build CUDA 13.0, executado na CPU) |
+| numpy | 2.4.6 |
+| docling | 2.100.0 |
+| fastapi | 0.136.3 |
+| uvicorn | 0.49.0 |
+| google-genai | 2.8.0 |
+| python-dotenv | 1.2.2 |
+| python-multipart | 0.0.32 |
+| Modelo | sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, revisão e8f8c211226b894fcb81acc59f3b34ba3efd5f42 |
+
 ## Resultados dos experimentos
 
 ## Pendências e problemas

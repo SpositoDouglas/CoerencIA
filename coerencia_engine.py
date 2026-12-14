@@ -259,11 +259,18 @@ def _clean_docling_markdown(text: str) -> str:
 def _resolve_model_name(config: AnalysisConfig) -> str:
     if config.modelo_semantico == "Modelo Customizado" and config.modelo_customizado:
         return config.modelo_customizado
-    return "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    return DEFAULT_MODEL
+
+
+# Revisão fixa do modelo padrão, para que os resultados não mudem com atualizações no Hugging Face.
+DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+DEFAULT_MODEL_REVISION = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
 
 
 @lru_cache(maxsize=3)
 def _load_model(model_name: str) -> Any:
+    if model_name == DEFAULT_MODEL:
+        return SentenceTransformer(model_name, revision=DEFAULT_MODEL_REVISION)
     return SentenceTransformer(model_name)
 
 
