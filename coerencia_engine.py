@@ -715,8 +715,19 @@ def _classify_preamble_line(line: str) -> str:
     return "text"
 
 
+# Marca de afiliação no fim de um nome: 1 ou 2 dígitos, sobrescritos ou símbolos ("Nome 1", "Nome¹", "Nome*").
+# Números de 3 ou mais dígitos (um ano, por exemplo) não são removidos, e a linha deixa de parecer um nome.
+_AFFILIATION_MARK = re.compile(r"(?:\s*(?<!\d)\d{1,2}(?!\d)|\s*[¹²³⁴⁵⁶⁷⁸⁹⁰*†‡])+\s*$")
+
+
+def _author_fragments(line: str) -> list[str]:
+    """Divide uma linha em possíveis nomes e tira de cada um a marca de afiliação."""
+    fragments = (_AFFILIATION_MARK.sub("", f).strip() for f in re.split(r"[;,/]|\s+e\s+", line))
+    return [f for f in fragments if f]
+
+
 def _looks_like_person_name(fragment: str) -> bool:
-    fragment = fragment.strip()
+    fragment = _AFFILIATION_MARK.sub("", fragment.strip()).strip()
     if not fragment or any(c.isdigit() for c in fragment):
         return False
     tokens = fragment.split()
@@ -744,10 +755,13 @@ def _metadata_heuristic(text: str) -> dict[str, Any]:
     authors: list[str] = []
 
     def _collect_authors(line: str) -> None:
-        for fragment in re.split(r"[;,/]|\s+e\s+", line):
-            fragment = fragment.strip()
+        for fragment in _author_fragments(line):
             if _looks_like_person_name(fragment) and fragment not in authors:
                 authors.append(fragment)
+
+    def _is_author_line(line: str) -> bool:
+        fragments = _author_fragments(line)
+        return bool(fragments) and all(_looks_like_person_name(f) for f in fragments)
 
     title = ""
     title_block: list[str] = []
@@ -757,7 +771,7 @@ def _metadata_heuristic(text: str) -> dict[str, Any]:
         # Dentro do bloco, separa linhas com cara de nome (autores) das de título.
         title_lines: list[str] = []
         for line in title_block:
-            if _looks_like_person_name(line):
+            if _is_author_line(line):
                 _collect_authors(line)
             else:
                 title_lines.append(line)
