@@ -1,6 +1,6 @@
 # CoerencIA
 
-**Avaliação Automatizada de Trabalhos Acadêmicos com NLP — Análise de Coerência entre Seções**
+**Indicador de alinhamento entre seções de Trabalhos de Conclusão de Curso com Processamento de Linguagem Natural**
 
 O sistema detecta automaticamente desalinhamentos semânticos entre seções de TCCs e artigos científicos (Introdução, Problema, Objetivos, Metodologia, Resultados e Conclusão), calculando um **Índice Global de Coerência (IGC)** via embeddings SBERT e gerando sugestões de melhoria.
 

@@ -139,7 +139,7 @@ function renderHeader() {
   return `
     <div class="header">
       <h1>CoerencIA</h1>
-      <p>Análise automatizada de coerência estrutural em trabalhos acadêmicos</p>
+      <p>Indicador de alinhamento entre seções de Trabalhos de Conclusão de Curso</p>
     </div>`;
 }
 
