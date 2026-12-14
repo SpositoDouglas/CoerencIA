@@ -25,7 +25,7 @@
 
   **Como a divisão em blocos funciona (para a seção 2.2).** O modelo Sentence-BERT usado lê no máximo 128 tokens por texto, e dois deles são reservados para marcadores de início e fim. Antes desta mudança, cada seção era enviada inteira ao modelo, e tudo o que passava dos primeiros 126 tokens era descartado sem aviso. Agora o sistema divide cada seção em blocos de até 126 tokens antes de gerar o vetor. A divisão segue a ordem do texto e junta frases inteiras no mesmo bloco enquanto couberem. Quando a próxima frase não cabe, o bloco é fechado e começa outro. Só uma frase que sozinha passa de 126 tokens é cortada, e nesse caso o corte é feito entre palavras. Cada bloco gera um vetor. O vetor da seção é a média desses vetores, em que cada bloco pesa conforme o seu número de tokens (um bloco com 120 tokens pesa mais que um com 30), e o resultado é normalizado para ter comprimento 1, como os vetores que o modelo produz. Assim, toda a seção entra no cálculo da similaridade. Os trechos críticos continuam a ser localizados comparando frase a frase, sem mudança.
 
-  **Proporção que entrava no cálculo antes da mudança.** Para cada seção preenchida, o resultado traz `cobertura_secoes` com `tokens` (total de tokens da seção), `blocos` (número de blocos) e `proporcao_sem_blocos` = mín(1; 126 / tokens). Este último é a fração da seção que o modelo lia antes desta mudança. Por exemplo, uma seção de 1.260 tokens tem `proporcao_sem_blocos` = 0,10: antes, só 10% dela influenciava a similaridade. Os valores dos TCCs reais estão na Etapa 7h.
+  **Proporção que entrava no cálculo antes da mudança.** Para cada seção preenchida, o resultado traz `cobertura_secoes` com `tokens` (total de tokens da seção), `blocos` (número de blocos) e `proporcao_sem_blocos` = mín(1; 126 / tokens). Este último é a fração da seção que o modelo lia antes desta mudança. Por exemplo, uma seção de 1.260 tokens tem `proporcao_sem_blocos` = 0,10: antes, só 10% dela influenciava a similaridade. Os valores dos TCCs reais estão na Etapa 6h.
 
 ## Etapa 2: versões exatas (item a)
 - Situação: concluída
@@ -83,7 +83,7 @@
 | Coerência moderada | ≥ 0,44 | ≥ 0,50 | ≥ 0,56 |
 | Incoerência significativa | < 0,44 | < 0,50 | < 0,56 |
 
-  Antes eram fixas: < 0,50; de 0,50 a 0,70; > 0,70. No rigor Médio, usado nos experimentos, a única mudança é o limite de "Boa coerência estrutural", que passa de "maior que 0,70" para "maior ou igual a 0,68". Se o artigo cita a classificação do IGC da demonstração atual, ela deve ser conferida com os números novos da Etapa 7h.
+  Antes eram fixas: < 0,50; de 0,50 a 0,70; > 0,70. No rigor Médio, usado nos experimentos, a única mudança é o limite de "Boa coerência estrutural", que passa de "maior que 0,70" para "maior ou igual a 0,68". Se o artigo cita a classificação do IGC da demonstração atual, ela deve ser conferida com os números novos da Etapa 6h.
 
 ## Etapa 5: Objetivos extraídos da Introdução (item e)
 - Situação: concluída
@@ -98,6 +98,17 @@
 - Arquivos alterados: `coerencia_engine.py`, `main.py`, `static/app.js`, `tests/test_objetivos_da_introducao.py` (novo)
 - Testes: 56 passaram (6 novos: Objetivos de seção própria entram no IGC; Objetivos vindos da Introdução ficam visíveis e fora do IGC, com o IGC calculado pelos outros 4 pares; Problema vindo da Introdução não tira nenhum par do IGC; par fora do IGC sozinho deixa o IGC nulo e não chama o Gemini; o prompt do Gemini marca o par; a interface mostra a etiqueta e o aviso)
 - Observações para o artigo: quando o TCC não tem seção de Objetivos e eles são identificados na Introdução, o par Introdução ↔ Objetivos é exibido, mas não compõe o IGC, porque compararia a Introdução com um trecho dela mesma. Nesse caso, o IGC é a média de até 4 pares. A expressão "pares avaliados" no painel e no artigo passa a significar "pares que entram no IGC".
+
+## Etapa 6: experimentos
+- Situação: em andamento (preparação concluída; aguardando os PDFs e o critério de escolha dos TCCs)
+- Critério de escolha dos TCCs: (pendente)
+- O que foi feito: criadas as pastas `experimentos/tccs/` (fora do git, pelo `.gitignore`), `experimentos/scripts/` e `experimentos/resultados/`. Os scripts reutilizam as funções do sistema, sem reimplementar a lógica: `convert_document_to_markdown`, `_clean_docling_markdown`, `detect_document_segments`, `propose_section_mapping_with_ai`, `analyze_intro_elements`, `assemble_sections_from_mapping`, `analyze_sections`, `_section_embeddings` e `main._attach_gemini_report`. Todas as análises usam o rigor Médio.
+  - `preparar.py`: converte cada PDF e gera `mapeamento_<tcc>_sugerido.json` (sugestão automática, não é editada), `mapeamento_<tcc>.json` (para o Douglas conferir e marcar `"confirmado": true`) e `segmentacao_<tcc>.csv` (6k). O texto extraído fica em `experimentos/tccs/<tcc>.segmentos.json`, fora do git.
+  - `analisar.py`: 6h (modo local e, com chave de API, com o Gemini) e 6i (`--troca ALVO DOADOR`).
+  - `linha_base.py`: 6j. `acerto_segmentacao.py`: 6k.
+  - Os scripts foram testados de ponta a ponta com dois documentos fictícios, sem chave de API. Os arquivos desse teste foram apagados e nenhum número dele entra neste relatório.
+- Tempos: o sistema não registra tempos. Os tempos de conversão (Docling), de análise SBERT e do Gemini são medidos pelo `analisar.py` e pelo `preparar.py` com `time.perf_counter`, e o modelo é carregado antes da medição. Ficam no campo `tempos_experimento_s` de cada JSON.
+- Observação sobre o modo com IA: com o mesmo mapeamento confirmado, o IGC e as similaridades são iguais nos dois modos, porque o Gemini não participa do cálculo SBERT. A diferença entre as execuções é o relatório interpretativo do Gemini. A IA também influencia a sugestão de mapeamento e a identificação dos elementos da Introdução, e isso é medido na 6k. Quando o Gemini não classifica um trecho, a sugestão "com IA" mantém a sugestão das regras locais, como no sistema.
 
 ## Resultados dos experimentos
 
