@@ -832,9 +832,9 @@ function renderResultsPage() {
   const total = panel.pares_totais ?? 5;
   const partialHtml = evaluated < total ? `
     <div class="partial-notice">
-      <strong>${evaluated} de ${total} pares estratégicos avaliados.</strong>
-      O IGC reflete apenas os pares com ambas as seções presentes.
-      Pares com seção ausente foram excluídos do cálculo — ausência de seção indica informação insuficiente, não baixa coerência.
+      <strong>${evaluated} de ${total} pares estratégicos entram no IGC.</strong>
+      ${panel.pares_ignorados ? 'Pares com seção ausente foram excluídos do cálculo — ausência de seção indica informação insuficiente, não baixa coerência.' : ''}
+      ${panel.pares_fora_do_igc ? 'Pares marcados como fora do IGC aparecem na matriz, mas não entram na média. O motivo está abaixo de cada um.' : ''}
     </div>` : '';
 
   const docInfoHtml = r.arquivo ? `
@@ -897,12 +897,13 @@ function renderResultsPage() {
     const badgeCls = rw.faixa === 'Verde' ? 'badge-green' : rw.faixa === 'Amarelo' ? 'badge-yellow' : 'badge-red';
     const scoreColor = rw.faixa === 'Verde' ? '#4ade80' : rw.faixa === 'Amarelo' ? '#facc15' : '#f87171';
     const expl = rw.explicacao ? `<tr><td colspan="3" class="pair-explanation">${escHtml(rw.explicacao)}</td></tr>` : '';
+    const foraIgc = rw.fora_do_igc ? `<tr><td colspan="3"><div class="partial-notice" style="margin:0">${escHtml(rw.aviso_igc)}</div></td></tr>` : '';
     return `
       <tr>
-        <td>${rw.par}</td>
+        <td>${rw.par}${rw.fora_do_igc ? ' <span class="insuf-tag">fora do IGC</span>' : ''}</td>
         <td style="font-weight:700;font-variant-numeric:tabular-nums;color:${scoreColor}">${rw.similaridade.toFixed(2)}</td>
         <td><span class="badge ${badgeCls}">${rw['interpretação']}</span></td>
-      </tr>${expl}`;
+      </tr>${foraIgc}${expl}`;
   }).join('');
 
   const skippedHtml = (r.pares_nao_avaliados || []).length > 0 ? `

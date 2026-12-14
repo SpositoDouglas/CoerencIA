@@ -284,7 +284,11 @@ def _attach_gemini_report(
 ) -> None:
     """Anexa o relatório Gemini sem derrubar a análise; falhas vão em result["gemini_erro"]."""
     if result["painel_geral"]["igc"] is None:
-        result["gemini_erro"] = "Nenhum par de seções pôde ser avaliado; não há resultado para interpretar."
+        result["gemini_erro"] = (
+            "Nenhum par pôde entrar no IGC; não há resultado para interpretar."
+            if result.get("matriz_similaridade")
+            else "Nenhum par de seções pôde ser avaliado; não há resultado para interpretar."
+        )
         return
     try:
         result["gemini_report"] = _call_gemini_report(
@@ -311,6 +315,7 @@ def _call_gemini_report(
 
     pairs_lines = "\n".join(
         f"- {p['par']}: {p['similaridade']:.2f} ({p['interpretação']})"
+        + (f". FORA DO IGC: {p['aviso_igc']}" if p.get("fora_do_igc") else "")
         for p in analysis["matriz_similaridade"]
     )
     skipped_lines = "\n".join(
@@ -377,6 +382,8 @@ def _call_gemini_report(
         f"4. Se houver pares não avaliados, mencione o impacto da ausência dessas seções\n"
         f"5. Quando o problema ou os objetivos tiverem sido identificados dentro da Introdução "
         f"(e não em seção própria), deixe isso explícito no diagnóstico\n"
+        f"6. Se algum par estiver marcado como FORA DO IGC, explique o motivo e não use a "
+        f"similaridade dele como evidência de coerência\n"
         f"Use o Referencial Teórico apenas como contexto; ele não compõe o IGC.\n"
         f"Seja direto e prático."
     )

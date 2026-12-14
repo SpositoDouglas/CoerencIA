@@ -493,6 +493,13 @@ def analyze_sections(
         score = _cosine_sim(embedding_by_section[left_key], embedding_by_section[right_key])
         interpretation, color_label, css_class = _semantic_band(score, config.nivel_rigor)
 
+        # Seção extraída da própria Introdução comparada com a Introdução: a similaridade sai
+        # inflada, então o par fica visível na matriz, mas fora da média do IGC.
+        extraida = next(
+            (k for k in (left_key, right_key) if origem_secoes.get(k) == "introducao"), None
+        )
+        fora_do_igc = extraida is not None and "introducao" in (left_key, right_key)
+
         matrix_rows.append(
             {
                 "par": pair_label,
@@ -501,6 +508,12 @@ def analyze_sections(
                 "faixa": color_label,
                 "classe_css": css_class,
                 "explicacao": _generate_pair_explanation(pair_label, score, config.nivel_rigor),
+                "fora_do_igc": fora_do_igc,
+                **({"aviso_igc": (
+                    f"A seção {SECTION_LABELS[extraida]} foi montada com trechos da própria Introdução, "
+                    f"então este par compara a Introdução com um pedaço dela mesma. "
+                    f"A similaridade fica inflada e o par não entra no IGC."
+                )} if fora_do_igc else {}),
             }
         )
 
@@ -519,13 +532,15 @@ def analyze_sections(
                 }
             )
 
-    scores = [row["similaridade"] for row in matrix_rows]
+    scores = [row["similaridade"] for row in matrix_rows if not row["fora_do_igc"]]
+    fora_count = len(matrix_rows) - len(scores)
     similarity_mean = float(np.mean(scores)) if scores else 0.0
     # Sem pares não há índice a calcular. O IGC é arredondado antes da classificação para que
     # o valor exibido, a classificação e a cor do painel usem o mesmo número.
     igc = round(similarity_mean, 4) if scores else None
     classification = (
         _igc_classification(igc, config.nivel_rigor) if scores
+        else "Avaliação impossível: nenhum par pode entrar no IGC" if matrix_rows
         else "Avaliação impossível: nenhum par possui as duas seções"
     )
 
@@ -534,8 +549,9 @@ def analyze_sections(
             "igc": igc,
             "similaridade_media": round(similarity_mean, 4),
             "classificacao": classification,
-            "pares_avaliados": len(matrix_rows),
+            "pares_avaliados": len(scores),  # pares que entram no IGC
             "pares_ignorados": len(skipped_pairs),
+            "pares_fora_do_igc": fora_count,
             "pares_totais": len(MANDATORY_PAIRS),
             "modo_analise": config.modo_analise,
             "modelo_semantico": config.modelo_semantico,

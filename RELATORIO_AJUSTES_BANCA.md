@@ -12,7 +12,7 @@
 - Situação: concluída
 - O que foi feito: criada a branch `ajustes-banca` a partir da `main` (commit base `888116c`); registrado o ambiente; criado este relatório.
 - Arquivos alterados: `RELATORIO_AJUSTES_BANCA.md`, `experimentos/ambiente.txt`
-- Testes: 18 passaram antes de qualquer mudança (2 avisos de depreciação do `httpx` no `TestClient`, sem relação com o sistema)
+- Testes: 18 passaram antes de qualquer mudança (2 avisos de depreciação de bibliotecas de terceiros, `anyio`/pytest e `httpx` no `TestClient`, sem relação com o sistema)
 - Observações para o artigo: nenhuma.
 
 ## Etapa 1: seção inteira no vetor (opção A)
@@ -84,6 +84,20 @@
 | Incoerência significativa | < 0,44 | < 0,50 | < 0,56 |
 
   Antes eram fixas: < 0,50; de 0,50 a 0,70; > 0,70. No rigor Médio, usado nos experimentos, a única mudança é o limite de "Boa coerência estrutural", que passa de "maior que 0,70" para "maior ou igual a 0,68". Se o artigo cita a classificação do IGC da demonstração atual, ela deve ser conferida com os números novos da Etapa 7h.
+
+## Etapa 5: Objetivos extraídos da Introdução (item e)
+- Situação: concluída
+- Decisão do Douglas: opção 1, o par continua visível na matriz, marcado como fora do IGC, e não entra na média.
+- O que foi feito:
+  - Em `analyze_sections`, quando uma das seções do par foi montada com trechos da Introdução (`origem_secoes[...] == "introducao"`) e a outra é a própria Introdução, a linha do par recebe `"fora_do_igc": true` e o campo `aviso_igc`: "A seção Objetivos foi montada com trechos da própria Introdução, então este par compara a Introdução com um pedaço dela mesma. A similaridade fica inflada e o par não entra no IGC." Todas as linhas da matriz agora têm `fora_do_igc` (`false` nos pares normais).
+  - O IGC é a média só dos pares que não estão fora do IGC. `pares_avaliados` passou a contar os pares que entram no IGC, e o `painel_geral` ganhou `pares_fora_do_igc`.
+  - Se o único par com as duas seções for o que está fora do IGC, o IGC fica nulo com a classificação "Avaliação impossível: nenhum par pode entrar no IGC", e o Gemini não é chamado ("Nenhum par pôde entrar no IGC; não há resultado para interpretar."). Sem nenhum par com as duas seções, a mensagem anterior continua: "Avaliação impossível: nenhum par possui as duas seções".
+  - Interface: o par mostra a etiqueta "fora do IGC" e, logo abaixo, o aviso com o motivo. O aviso do painel passou a dizer "N de 5 pares estratégicos entram no IGC" e explica cada motivo só quando ele ocorre (seção ausente ou par fora do IGC).
+  - Relatório do Gemini (`main.py`): a linha do par no prompt recebe "FORA DO IGC: <aviso>", e o prompt pede que o diagnóstico explique o motivo e não use essa similaridade como evidência de coerência.
+  - Problema extraído da Introdução: não afeta nenhum par. O Problema só participa de Problema ↔ Conclusão, que não compara com a Introdução, então esse par continua no IGC (há teste para isso).
+- Arquivos alterados: `coerencia_engine.py`, `main.py`, `static/app.js`, `tests/test_objetivos_da_introducao.py` (novo)
+- Testes: 56 passaram (6 novos: Objetivos de seção própria entram no IGC; Objetivos vindos da Introdução ficam visíveis e fora do IGC, com o IGC calculado pelos outros 4 pares; Problema vindo da Introdução não tira nenhum par do IGC; par fora do IGC sozinho deixa o IGC nulo e não chama o Gemini; o prompt do Gemini marca o par; a interface mostra a etiqueta e o aviso)
+- Observações para o artigo: quando o TCC não tem seção de Objetivos e eles são identificados na Introdução, o par Introdução ↔ Objetivos é exibido, mas não compõe o IGC, porque compararia a Introdução com um trecho dela mesma. Nesse caso, o IGC é a média de até 4 pares. A expressão "pares avaliados" no painel e no artigo passa a significar "pares que entram no IGC".
 
 ## Resultados dos experimentos
 
