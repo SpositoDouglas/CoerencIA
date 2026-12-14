@@ -271,6 +271,95 @@ def _to_embeddings(model: Any, texts: list[str]) -> np.ndarray:
     return model.encode(texts, normalize_embeddings=True, convert_to_numpy=True)
 
 
+# Limite de tokens por bloco: o max_seq_length do modelo menos os dois tokens especiais
+# de início e fim que o tokenizador acrescenta a cada texto.
+_TOKENS_ESPECIAIS = 2
+
+
+def _count_tokens(tokenizer: Any, text: str) -> int:
+    if tokenizer is None:
+        return len(text.split())
+    return len(tokenizer.tokenize(text))
+
+
+def _split_into_blocks(text: str, tokenizer: Any, limit: int) -> list[tuple[str, int]]:
+    """Divide o texto em blocos de até `limit` tokens, sem cortar frases quando possível.
+
+    Frases são agrupadas em ordem até o limite. Uma frase maior que o limite é dividida
+    por palavras. Devolve pares (bloco, número de tokens).
+    """
+    sentences = [s.strip() for s in re.split(r"(?<=[\.!?])\s+|\n+", text) if s.strip()]
+    blocks: list[tuple[str, int]] = []
+    current: list[str] = []
+    current_tokens = 0
+
+    def _close() -> None:
+        nonlocal current, current_tokens
+        if current:
+            blocks.append((" ".join(current), current_tokens))
+        current, current_tokens = [], 0
+
+    for sentence in sentences:
+        n = _count_tokens(tokenizer, sentence)
+        if n > limit:
+            _close()
+            for word in sentence.split():
+                w = _count_tokens(tokenizer, word)
+                if current and current_tokens + w > limit:
+                    _close()
+                current.append(word)
+                current_tokens += w
+            _close()
+            continue
+        if current and current_tokens + n > limit:
+            _close()
+        current.append(sentence)
+        current_tokens += n
+    _close()
+    return blocks
+
+
+def _section_embeddings(model: Any, texts: list[str]) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Gera um vetor por seção a partir de todos os seus blocos.
+
+    Cada seção é dividida em blocos que cabem no limite do modelo. O vetor da seção é a
+    média dos vetores dos blocos, ponderada pelo número de tokens de cada bloco, e depois
+    normalizada. Devolve também a cobertura de cada seção: total de tokens, número de
+    blocos e a proporção que entraria no cálculo se a seção fosse enviada inteira ao modelo.
+    """
+    tokenizer = getattr(model, "tokenizer", None)
+    max_len = getattr(model, "max_seq_length", None) or 128
+    limit = max(1, max_len - _TOKENS_ESPECIAIS)
+
+    all_blocks: list[str] = []
+    spans: list[tuple[int, int, list[int]]] = []
+    coverage: list[dict[str, Any]] = []
+    for text in texts:
+        blocks = _split_into_blocks(text, tokenizer, limit) if text.strip() else []
+        if not blocks:
+            blocks = [(text, 0)]
+        start = len(all_blocks)
+        all_blocks.extend(b for b, _ in blocks)
+        weights = [n for _, n in blocks]
+        spans.append((start, len(all_blocks), weights))
+        total = sum(weights)
+        coverage.append({
+            "tokens": total,
+            "blocos": len(blocks) if total else 0,
+            "proporcao_sem_blocos": round(min(1.0, limit / total), 4) if total else 0.0,
+        })
+
+    block_vectors = _to_embeddings(model, all_blocks)
+    vectors = []
+    for start, end, weights in spans:
+        chunk = np.asarray(block_vectors[start:end], dtype=float)
+        w = np.asarray(weights, dtype=float)
+        vec = np.average(chunk, axis=0, weights=w) if w.sum() > 0 else chunk.mean(axis=0)
+        norm = np.linalg.norm(vec)
+        vectors.append(vec / norm if norm > 0 else vec)
+    return np.vstack(vectors), coverage
+
+
 def _cosine_sim(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
     return float(np.dot(vec_a, vec_b))
 
@@ -370,8 +459,9 @@ def analyze_sections(
             warnings.append(f"Seção '{SECTION_LABELS[section_key]}' não foi encontrada com clareza no documento.")
 
     section_texts = [sections.get(key, "") or "" for key in SECTIONS_ORDER]
-    embeddings = _to_embeddings(model, section_texts)
+    embeddings, coverage = _section_embeddings(model, section_texts)
     embedding_by_section = {key: embeddings[idx] for idx, key in enumerate(SECTIONS_ORDER)}
+    coverage_by_section = {key: coverage[idx] for idx, key in enumerate(SECTIONS_ORDER) if section_texts[idx].strip()}
 
     matrix_rows: list[dict[str, Any]] = []
     skipped_pairs: list[dict[str, str]] = []
@@ -441,6 +531,7 @@ def analyze_sections(
         "matriz_similaridade": matrix_rows,
         "pares_nao_avaliados": skipped_pairs,
         "trechos_criticos": critical_rows,
+        "cobertura_secoes": coverage_by_section,
         "secoes_extraidas": sections,
         "referencial": referencial,
         "origem_secoes": origem_secoes,
