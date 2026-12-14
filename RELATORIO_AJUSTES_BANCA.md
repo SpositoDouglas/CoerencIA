@@ -50,6 +50,20 @@
 | python-multipart | 0.0.32 |
 | Modelo | sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, revisão e8f8c211226b894fcb81acc59f3b34ba3efd5f42 |
 
+## Etapa 3: aviso sobre o envio ao Gemini (item b)
+- Situação: concluída
+- Decisão do Douglas: texto aprovado sem a frase sobre revisores humanos.
+- O que foi feito: a opção "Sim, usar IA" (SBERT + Gemini) da tela inicial passou a mostrar, dentro do próprio cartão da opção e com o estilo visual de aviso que a interface já usa (`.partial-notice`), o texto:
+
+  > Ao ativar esta opção, trechos do documento, incluindo o título e o nome dos autores, são enviados ao Google pela API do Gemini. Se a chave de API for da cota gratuita, o Google pode usar esse conteúdo para aprimorar seus produtos. Para trabalhos inéditos ou confidenciais, use a opção apenas SBERT.
+
+  Quando não há chave de API no servidor, a opção fica desabilitada e o aviso não aparece, porque nada é enviado.
+- Outros pontos em que a IA pode ser ativada: na interface, nenhum. A aplicação sempre começa nessa tela (`phase: 'ai-decision'`, `useAI: null`), e `state.useAI` só muda pelos dois botões dela. Todas as chamadas que usam o Gemini dependem desse valor: identificação de elementos da Introdução (`use_gemini`), upload com proposta de mapeamento (`propose_mapping`), análise manual (`/api/analyze/full`) e análise do upload (`use_gemini`). A única forma de acionar o Gemini sem ver o aviso é chamar a API HTTP diretamente (por exemplo, com `curl`), sem a interface.
+- Arquivos alterados: `static/app.js`, `tests/test_aviso_gemini.py` (novo)
+- Testes: 25 passaram (1 novo: o texto do aviso está dentro da opção com IA, com a classe `partial-notice`)
+- Print da tela: `experimentos/resultados/aviso_gemini.png` (1280×900, capturado com o Firefox em modo headless e o servidor rodando localmente). Pode substituir a Figura 3a do artigo.
+- Observações para o artigo: a interface agora informa o envio ao Google no momento da escolha, coerente com o que o artigo já descreve sobre os termos da API do Gemini.
+
 ## Resultados dos experimentos
 
 ## Pendências e problemas

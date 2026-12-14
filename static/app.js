@@ -165,7 +165,10 @@ function renderAIDecisionPage() {
           <button class="ai-choice-card ${!canUseAI ? 'disabled' : ''}" id="btn-use-ai" ${!canUseAI ? 'disabled' : ''}>
             <div class="ai-choice-title">Sim, usar IA</div>
             <div class="ai-choice-desc">SBERT + Gemini. Refina a identificação de elementos da Introdução e gera diagnóstico textual por par estratégico.</div>
-            ${!canUseAI ? '<div class="ai-choice-unavail">Chave não configurada no servidor</div>' : ''}
+            ${!canUseAI ? '<div class="ai-choice-unavail">Chave não configurada no servidor</div>' : `
+            <div class="partial-notice" id="aviso-gemini" style="margin:0.75rem 0 0">
+              Ao ativar esta opção, trechos do documento, incluindo o título e o nome dos autores, são enviados ao Google pela API do Gemini. Se a chave de API for da cota gratuita, o Google pode usar esse conteúdo para aprimorar seus produtos. Para trabalhos inéditos ou confidenciais, use a opção apenas SBERT.
+            </div>`}
           </button>
           <button class="ai-choice-card" id="btn-no-ai">
             <div class="ai-choice-title">Não, apenas SBERT</div>
